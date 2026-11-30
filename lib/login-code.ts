@@ -15,6 +15,10 @@ export const LOGIN_CODE_LENGTH = 6;
 
 const ALPHABET_SET = new Set(LOGIN_CODE_ALPHABET);
 
+// Per-device lockout: 5 wrong codes in a row -> 5 minute wait.
+export const LOCKOUT_AFTER_FAILURES = 5;
+export const LOCKOUT_MINUTES = 5;
+
 // The HMAC key needs real entropy; refuse anything shorter.
 const MIN_PEPPER_LENGTH = 32;
 
@@ -99,8 +103,10 @@ export function lockoutAfterFailure(
 	failedAttempts: number,
 	now: Date
 ): Date | null {
-	// TODO(you): decide the policy - see "Your piece" in the plan.
-	void failedAttempts;
-	void now;
+	// Every 5th wrong code in a row locks the keypad for 5 minutes; after
+	// the wait the device gets another 5 tries. Decided 2026-11-30.
+	if (failedAttempts > 0 && failedAttempts % LOCKOUT_AFTER_FAILURES === 0) {
+		return new Date(now.getTime() + LOCKOUT_MINUTES * 60_000);
+	}
 	return null;
 }

@@ -82,9 +82,7 @@ test('device secrets are random and hash to 64 hex chars', () => {
 	assert.equal(hashDeviceSecret(s1), hashDeviceSecret(s1));
 });
 
-// The lockout policy is still to be written (see the plan's "Your piece").
-// These check only the two hard requirements, not the chosen numbers.
-test('lockout result is null or in the future', {todo: 'policy not written yet'}, () => {
+test('lockout result is null or in the future', () => {
 	const now = new Date('2026-11-30T12:00:00Z');
 	for (let n = 1; n <= 50; n++) {
 		const until = lockoutAfterFailure(n, now);
@@ -92,7 +90,18 @@ test('lockout result is null or in the future', {todo: 'policy not written yet'}
 	}
 });
 
-test('a long run of failures locks the device', {todo: 'policy not written yet'}, () => {
+test('a long run of failures locks the device', () => {
 	const now = new Date('2026-11-30T12:00:00Z');
 	assert.notEqual(lockoutAfterFailure(20, now), null);
+});
+
+test('policy: every 5th miss in a row locks for 5 minutes', () => {
+	const now = new Date('2026-11-30T12:00:00Z');
+	const fiveMinLater = new Date('2026-11-30T12:05:00Z');
+	for (const n of [1, 2, 3, 4, 6, 7, 8, 9]) {
+		assert.equal(lockoutAfterFailure(n, now), null, `miss ${n} should not lock`);
+	}
+	assert.deepEqual(lockoutAfterFailure(5, now), fiveMinLater);
+	assert.deepEqual(lockoutAfterFailure(10, now), fiveMinLater);
+	assert.equal(lockoutAfterFailure(0, now), null);
 });

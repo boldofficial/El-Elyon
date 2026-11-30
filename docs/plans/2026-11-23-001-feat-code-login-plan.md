@@ -73,7 +73,7 @@ Before running `db:migrate`, check the hand-applied migrations ([[drizzle-migrat
 - `generateLoginCode()`: 6 characters from the 31-character set, using `crypto.randomInt` (not `Math.random`).
 - `normalizeLoginCode(input)`: uppercase, remove spaces and dashes, reject anything outside the set.
 - `hashLoginCode(code)`: HMAC-SHA256 with the pepper, as hex.
-- `lockoutAfterFailure(attempts, now)`: returns `{lockedUntil}`. **This is the piece for you to write** (see "Your piece" below).
+- `lockoutAfterFailure(attempts, now)`: returns the unlock time or null (see "Lockout rule" below).
 
 Unit-tested like `waterTemperatureModel.test.ts`.
 
@@ -135,9 +135,11 @@ Steps 1–3 can be undone just by not using the feature. Step 4 is the cut-over.
 
 Test everything in this worktree against the local database (`.env.local` → `localhost:5432`) and the Clerk test instance before opening the PR.
 
-## Your piece: `lockoutAfterFailure`
+## Lockout rule (decided 2026-11-30)
 
-The lockout rule is a trade-off between security and daily use. Codes are typed many times per shift on shared tablets, so a strict lockout punishes a busy home. A loose one lets someone at the device guess. With 31⁶ ≈ 887 million codes and about 25 staff, each guess has roughly a 1-in-35-million chance of hitting someone. So even a fairly loose lockout is safe; what matters is stopping a script from hammering the device.
+**5 wrong codes in a row lock that device for 5 minutes.** After the wait it gets another 5 tries. A correct code resets the count.
+
+Why this is enough: codes are typed many times per shift on shared tablets, so a strict lockout would hold up a busy home. With 31⁶ ≈ 887 million codes and about 25 staff, each guess has roughly a 1-in-35-million chance of matching someone. At 5 guesses per 5 minutes, a script would get about 1,440 guesses a day, so finding any code would take tens of thousands of years on average.
 
 ## Out of scope
 
