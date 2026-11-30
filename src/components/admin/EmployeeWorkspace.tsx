@@ -4,6 +4,7 @@
 
 import React, {useState, useEffect, useCallback, useRef} from 'react';
 import {toast} from 'sonner';
+import {LoginCodeCard} from '@/components/admin/LoginCodeCard';
 
 // Define interfaces for data structures
 interface Employee {
@@ -465,6 +466,17 @@ export default function EmployeeWorkspace({
 							</button>
 						</div>
 					</form>
+
+					{/* Staff sign-in code: admins only (plan decision 11) */}
+					{isAdmin && (
+						<LoginCodeCard
+							employeeId={selectedEmployee}
+							employeeName={
+								employees.find((e) => e.id === selectedEmployee)?.name ??
+								'this employee'
+							}
+						/>
+					)}
 				</div>
 			)}
 

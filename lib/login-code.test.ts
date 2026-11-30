@@ -12,6 +12,7 @@ import {
 	lockoutAfterFailure,
 	normalizeLoginCode,
 	decideCodeLogin,
+	codeIssueRefusal,
 	type CodeLoginCandidate,
 } from './login-code';
 
@@ -149,4 +150,14 @@ test('decide: a status other than inactive does not block', () => {
 		decideCodeLogin(candidate({employmentStatus: null}), 'SHALOM FAMILY HOME').ok,
 		true
 	);
+});
+
+test('codes can only be issued to active staff and supervisors with an account', () => {
+	const ok = {clerkUserId: 'user_1', employmentStatus: 'active', role: 'staff'};
+	assert.equal(codeIssueRefusal(ok), null);
+	assert.equal(codeIssueRefusal({...ok, role: 'supervisor'}), null);
+	assert.match(codeIssueRefusal({...ok, role: 'admin'}) ?? '', /Admins/);
+	assert.match(codeIssueRefusal({...ok, role: null}) ?? '', /Only staff/);
+	assert.match(codeIssueRefusal({...ok, clerkUserId: null}) ?? '', /account/);
+	assert.match(codeIssueRefusal({...ok, employmentStatus: 'inactive'}) ?? '', /inactive/);
 });

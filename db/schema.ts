@@ -159,15 +159,7 @@ export const employees = pgTable(
 		onboardedBy: varchar('onboarded_by', {length: 255}),
 		onboardedAt: timestamp('onboarded_at'),
 		inviteBounced: boolean('invite_bounced'),
-		inviteResent: integer('invite_resent'),
-
-		// Code-based sign-in (staff + supervisors only; admins use email).
-		// HMAC-SHA256 of the normalized code keyed by LOGIN_CODE_PEPPER - a
-		// keyed hash so the code can be looked up directly (there is no
-		// username). Null = no code issued. See lib/login-code.ts.
-		loginCodeHash: varchar('login_code_hash', {length: 64}),
-		loginCodeSetAt: timestamp('login_code_set_at'),
-		loginCodeSetBy: varchar('login_code_set_by', {length: 255})
+		inviteResent: integer('invite_resent')
 	},
 	(table) => ({
 		workEmailIdx: index('employees_work_email_idx').on(table.workEmail),
@@ -176,9 +168,32 @@ export const employees = pgTable(
 		assignedDeviceIdIdx: index('employees_assigned_device_id_idx').on(
 			table.assignedDeviceId
 		),
-		inviteTokenIdx: index('employees_invite_token_idx').on(table.inviteToken),
-		loginCodeHashUidx: uniqueIndex('employees_login_code_hash_uidx').on(
-			table.loginCodeHash
+		inviteTokenIdx: index('employees_invite_token_idx').on(table.inviteToken)
+	})
+);
+
+// Code-based sign-in codes (staff + supervisors only; admins use email).
+//
+// Kept in its own table, not on `employees`, so that no employee query -
+// and so no API that returns employee rows - can ever carry the hash.
+// One row per employee; resetting a code replaces the row.
+//
+// code_hash is HMAC-SHA256 of the normalized code keyed by
+// LOGIN_CODE_PEPPER: a keyed hash, so the code can be looked up directly
+// (there is no username). See lib/login-code.ts.
+export const employeeLoginCodes = pgTable(
+	'employee_login_codes',
+	{
+		employeeId: uuid('employee_id')
+			.primaryKey()
+			.references(() => employees.id, {onDelete: 'cascade'}),
+		codeHash: varchar('code_hash', {length: 64}).notNull(),
+		setAt: timestamp('set_at').notNull().defaultNow(),
+		setBy: varchar('set_by', {length: 255}).notNull()
+	},
+	(table) => ({
+		codeHashUidx: uniqueIndex('employee_login_codes_code_hash_uidx').on(
+			table.codeHash
 		)
 	})
 );

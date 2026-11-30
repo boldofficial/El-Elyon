@@ -1,5 +1,5 @@
 {
-  "id": "e2ee1ef7-04fa-49fb-8856-dbc9049b4bad",
+  "id": "0e2dadf5-f4b6-46f6-bb67-79978e5da483",
   "prevId": "70770691-3e0d-4df9-bf9c-fb6e4ff6d741",
   "version": "7",
   "dialect": "postgresql",
@@ -1356,6 +1356,74 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.employee_login_codes": {
+      "name": "employee_login_codes",
+      "schema": "",
+      "columns": {
+        "employee_id": {
+          "name": "employee_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "employee_login_codes_code_hash_uidx": {
+          "name": "employee_login_codes_code_hash_uidx",
+          "columns": [
+            {
+              "expression": "code_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "employee_login_codes_employee_id_employees_id_fk": {
+          "name": "employee_login_codes_employee_id_employees_id_fk",
+          "tableFrom": "employee_login_codes",
+          "tableTo": "employees",
+          "columnsFrom": [
+            "employee_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.employee_trainings": {
       "name": "employee_trainings",
       "schema": "",
@@ -1732,24 +1800,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
-        },
-        "login_code_hash": {
-          "name": "login_code_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "login_code_set_at": {
-          "name": "login_code_set_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "login_code_set_by": {
-          "name": "login_code_set_by",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -1824,21 +1874,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "employees_login_code_hash_uidx": {
-          "name": "employees_login_code_hash_uidx",
-          "columns": [
-            {
-              "expression": "login_code_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}

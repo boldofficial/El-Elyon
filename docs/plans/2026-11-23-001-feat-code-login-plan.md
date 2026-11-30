@@ -60,9 +60,12 @@ Pairing creates a random 32-byte device secret on the server. It's stored only a
 - `paired_at timestamp`, `paired_by varchar(255)`
 - `failed_code_attempts integer not null default 0`, `locked_until timestamp`
 
-`employees`:
-- `login_code_hash varchar(64)`, unique, nullable
-- `login_code_set_at timestamp`, `login_code_set_by varchar(255)`
+New table `employee_login_codes` (one row per employee; resetting a code replaces it):
+- `employee_id uuid` primary key, references `employees` (cascade delete)
+- `code_hash varchar(64)` not null, unique
+- `set_at timestamp`, `set_by varchar(255)`
+
+The code lives in its own table, not on `employees`, because many API routes return whole employee rows (session, sync, webhook, onboarding, staff lists). A column there would ride along in all of them. Changed 2026-11-30 while building phase 4.
 
 New env var: `LOGIN_CODE_PEPPER` (the HMAC key, 32+ random bytes). Without it, code login is switched off and the server logs an error. Changing it makes every code invalid, which is useful if codes ever leak.
 
@@ -83,7 +86,7 @@ Public in `src/proxy.ts`'s allowlist, because there's no Clerk session yet. It b
 
 1. Read `ee_device`, hash it, and load the active `devices` row. If there's none → `403 "This device isn't set up for code sign-in"`.
 2. If `locked_until` is in the future → `429` with the minutes left.
-3. Normalize and hash the code, then find the employee by `login_code_hash`.
+3. Normalize and hash the code, then find the employee via `employee_login_codes.code_hash`.
 4. Refuse if: no match; the employee is marked `inactive`; there is no `clerkUserId`; the role (from the `roles` table) is `admin` (admins use email) or anything other than `staff` / `supervisor`. A malformed code also counts as a miss. Every refusal looks the same to the person typing ("Code not recognised") and adds to the device's failure count; the audit log records the real reason.
 5. **Location rule (decision 10):** refuse if the device's location isn't one of the employee's `locations`.
 6. On success: reset the failure count, then `clerkClient.signInTokens.createSignInToken({userId, expiresInSeconds: 60})` and return `{ticket}`.

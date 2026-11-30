@@ -66,7 +66,7 @@ export function getLoginCodePepper(
 }
 
 /**
- * Keyed hash stored in employees.login_code_hash. Deterministic (so it can be
+ * Keyed hash stored in employee_login_codes.code_hash. Deterministic (so it can be
  * looked up by the unique index) but useless without the pepper, so a leaked
  * employees table doesn't leak codes. Takes an already-normalized code.
  */
@@ -164,4 +164,32 @@ export function decideCodeLogin(
 		return {ok: false, reason: 'wrong_home'};
 	}
 	return {ok: true, clerkUserId: candidate.clerkUserId};
+}
+
+/**
+ * Why an admin can't issue a code to this employee, or null if they can.
+ * The same rules as decideCodeLogin, minus the device: there is no point
+ * handing out a code that could never sign anyone in.
+ */
+export function codeIssueRefusal(employee: {
+	clerkUserId: string | null;
+	employmentStatus: string | null;
+	role: string | null;
+}): string | null {
+	if (employee.employmentStatus === 'inactive') {
+		return 'This employee is marked inactive.';
+	}
+	if (!employee.clerkUserId) {
+		return "This employee doesn't have an account yet.";
+	}
+	if (employee.role === 'admin') {
+		return 'Admins sign in with email and password, not a code.';
+	}
+	if (
+		!employee.role ||
+		!(CODE_LOGIN_ROLES as readonly string[]).includes(employee.role)
+	) {
+		return 'Only staff and supervisors sign in with a code.';
+	}
+	return null;
 }

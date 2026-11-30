@@ -2,15 +2,15 @@
 
 import {eq} from 'drizzle-orm';
 import {db} from '../index';
-import {employees, roles} from '../schema';
+import {employeeLoginCodes, employees, roles} from '../schema';
 import type {CodeLoginCandidate} from '@/lib/login-code';
 
 /**
- * The employee whose code hashes to `loginCodeHash`, with their role row,
- * or null. employees.login_code_hash is unique, so at most one matches.
+ * The employee whose code hashes to `codeHash`, with their role row, or
+ * null. employee_login_codes.code_hash is unique, so at most one matches.
  */
 export async function findCodeLoginCandidate(
-	loginCodeHash: string
+	codeHash: string
 ): Promise<CodeLoginCandidate | null> {
 	const [row] = await db
 		.select({
@@ -21,9 +21,10 @@ export async function findCodeLoginCandidate(
 			role: roles.role,
 			roleLocations: roles.locations,
 		})
-		.from(employees)
+		.from(employeeLoginCodes)
+		.innerJoin(employees, eq(employees.id, employeeLoginCodes.employeeId))
 		.leftJoin(roles, eq(roles.clerkUserId, employees.clerkUserId))
-		.where(eq(employees.loginCodeHash, loginCodeHash))
+		.where(eq(employeeLoginCodes.codeHash, codeHash))
 		.limit(1);
 
 	if (!row) return null;
@@ -37,4 +38,14 @@ export async function findCodeLoginCandidate(
 			new Set([...(row.roleLocations ?? []), ...(row.employeeLocations ?? [])])
 		),
 	};
+}
+
+/** When (and by whom) an employee's current code was set, or null. */
+export async function getLoginCodeStatus(employeeId: string) {
+	const [row] = await db
+		.select({setAt: employeeLoginCodes.setAt, setBy: employeeLoginCodes.setBy})
+		.from(employeeLoginCodes)
+		.where(eq(employeeLoginCodes.employeeId, employeeId))
+		.limit(1);
+	return row ?? null;
 }
