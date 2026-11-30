@@ -8,6 +8,7 @@ import {
 } from '@/db/mutations/care';
 import {InvalidOperationalTimeZoneConfigError} from '@/db/queries/care';
 import {InvalidOperationalTimeZoneError} from '@/lib/operational-time';
+import {getPairedDevice} from '@/lib/device-session';
 
 export async function POST(req: NextRequest) {
 	try {
@@ -22,7 +23,15 @@ export async function POST(req: NextRequest) {
 			return new NextResponse('Location is required', {status: 400});
 		}
 
-		const shiftId = await clockIn(userId, location, shiftSlot, selfieStorageId);
+		// The device comes from the httpOnly pairing cookie, never the body.
+		const pairedDevice = await getPairedDevice();
+		const shiftId = await clockIn(
+			userId,
+			location,
+			shiftSlot,
+			selfieStorageId,
+			pairedDevice?.deviceId ?? null
+		);
 		return NextResponse.json({shiftId}, {status: 200});
 	} catch (error: any) {
 		console.error('Error clocking in:', error);

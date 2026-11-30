@@ -277,11 +277,17 @@ export async function acknowledgeIsp(clerkUserId: string, residentId: string, is
 // before a single `insert(...).returning()` statement, so the shift row
 // itself is always internally consistent even though the preceding reads
 // are separate round trips.
+//
+// `pairedDeviceId` is the device the clock-in came from, as proven by the
+// httpOnly `ee_device` cookie (lib/device-session.ts) - the route resolves
+// it, never the client. Null means an unpaired browser; it is stored as
+// null rather than a made-up label so the record stays truthful.
 export async function clockIn(
 	clerkUserId: string,
 	location: string,
 	shiftSlotInput: unknown,
-	selfieStorageId?: string
+	selfieStorageId?: string,
+	pairedDeviceId: string | null = null
 ) {
 	const userRole = await requireCareAccess(clerkUserId);
 
@@ -361,7 +367,7 @@ export async function clockIn(
 				operationalDate,
 				operationalTimeZoneSnapshot: operationalTimeZone,
 				clockInTime,
-				deviceId: 'web-browser', // Assuming 'web-browser' for now, can be passed from client
+				deviceId: pairedDeviceId,
 				clockInSelfie: selfieStorageId,
 			})
 			.returning();
@@ -382,8 +388,8 @@ export async function clockIn(
 	await logAudit({
 		clerkUserId,
 		event: 'clock_in',
-		details: `location=${resolvedLocation.name},shiftSlot=${shiftSlot},operationalDate=${operationalDate},selfie=${selfieStorageId ? 'yes' : 'no'}`,
-		deviceId: 'system',
+		details: `location=${resolvedLocation.name},shiftSlot=${shiftSlot},operationalDate=${operationalDate},selfie=${selfieStorageId ? 'yes' : 'no'},device=${pairedDeviceId ?? 'unpaired'}`,
+		deviceId: pairedDeviceId ?? 'system',
 		location: '',
 	});
 	return newShift.id;

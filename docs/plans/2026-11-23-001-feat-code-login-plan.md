@@ -110,7 +110,7 @@ The password-reset email routes were removed in 4ebc6bb (already in deployment),
 
 ### 7. Clock-in records the real device
 
-`db/mutations/care.ts` clock-in: set `deviceId` to the paired device's `deviceId` and `kioskId` stays null (`kiosks` is out of scope). Remove `'web-browser'`. Later logs show which device each shift started on.
+`db/mutations/care.ts` clock-in: set `deviceId` to the paired device's `deviceId` and `kioskId` stays null (`kiosks` is out of scope). Remove `'web-browser'`. The route takes the device from the cookie, never the request body. An unpaired browser is stored as null rather than a made-up label (built 2026-11-30; the 2,293 existing shifts keep `web-browser`). Nothing reads this column yet; it is there for audits.
 
 ### 8. UI
 
