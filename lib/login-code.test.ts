@@ -11,6 +11,8 @@ import {
 	hashLoginCode,
 	lockoutAfterFailure,
 	normalizeLoginCode,
+	decideCodeLogin,
+	type CodeLoginCandidate,
 } from './login-code';
 
 const PEPPER = 'p'.repeat(32);
@@ -104,4 +106,47 @@ test('policy: every 5th miss in a row locks for 5 minutes', () => {
 	assert.deepEqual(lockoutAfterFailure(5, now), fiveMinLater);
 	assert.deepEqual(lockoutAfterFailure(10, now), fiveMinLater);
 	assert.equal(lockoutAfterFailure(0, now), null);
+});
+
+const candidate = (over: Partial<CodeLoginCandidate> = {}): CodeLoginCandidate => ({
+	employeeId: 'e1',
+	clerkUserId: 'user_1',
+	employmentStatus: 'active',
+	role: 'staff',
+	locations: ['SHALOM FAMILY HOME'],
+	...over,
+});
+
+test('decide: staff and supervisors at their own home get in', () => {
+	assert.deepEqual(decideCodeLogin(candidate(), 'SHALOM FAMILY HOME'), {
+		ok: true,
+		clerkUserId: 'user_1',
+	});
+	assert.equal(
+		decideCodeLogin(candidate({role: 'supervisor'}), 'SHALOM FAMILY HOME').ok,
+		true
+	);
+});
+
+test('decide: each refusal reason', () => {
+	const home = 'SHALOM FAMILY HOME';
+	const reason = (c: CodeLoginCandidate | null) => {
+		const d = decideCodeLogin(c, home);
+		return d.ok ? 'ok' : d.reason;
+	};
+	assert.equal(reason(null), 'no_match');
+	assert.equal(reason(candidate({employmentStatus: 'inactive'})), 'inactive');
+	assert.equal(reason(candidate({clerkUserId: null})), 'no_account');
+	assert.equal(reason(candidate({role: 'admin'})), 'admin');
+	assert.equal(reason(candidate({role: null})), 'unknown_role');
+	assert.equal(reason(candidate({role: 'inspector'})), 'unknown_role');
+	assert.equal(reason(candidate({locations: ['GRACE FAMILY HOME']})), 'wrong_home');
+	assert.equal(reason(candidate({locations: []})), 'wrong_home');
+});
+
+test('decide: a status other than inactive does not block', () => {
+	assert.equal(
+		decideCodeLogin(candidate({employmentStatus: null}), 'SHALOM FAMILY HOME').ok,
+		true
+	);
 });

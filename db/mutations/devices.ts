@@ -203,7 +203,8 @@
 
 import {db} from '../index';
 import {devices, users, employees} from '../schema';
-import {eq} from 'drizzle-orm';
+import {eq, sql} from 'drizzle-orm';
+import {lockoutAfterFailure} from '@/lib/login-code';
 
 interface RegisterDeviceArgs {
 	deviceId: string;
@@ -477,4 +478,32 @@ export async function unpairDevice(id: string) {
 		.where(eq(devices.id, id))
 		.returning();
 	return updated ?? null;
+}
+
+// Mutation: count one wrong code on a device and apply the lockout policy.
+// The increment is a single UPDATE ... RETURNING, so two wrong codes typed
+// at the same moment can't both read the same count.
+export async function recordCodeFailure(id: string, now: Date) {
+	const [row] = await db
+		.update(devices)
+		.set({failedCodeAttempts: sql`${devices.failedCodeAttempts} + 1`})
+		.where(eq(devices.id, id))
+		.returning({failedCodeAttempts: devices.failedCodeAttempts});
+
+	const attempts = row?.failedCodeAttempts ?? 0;
+	const lockedUntil = lockoutAfterFailure(attempts, now);
+
+	if (lockedUntil) {
+		await db.update(devices).set({lockedUntil}).where(eq(devices.id, id));
+	}
+
+	return {attempts, lockedUntil};
+}
+
+// Mutation: a correct code clears the device's failure run.
+export async function resetCodeFailures(id: string) {
+	await db
+		.update(devices)
+		.set({failedCodeAttempts: 0, lockedUntil: null})
+		.where(eq(devices.id, id));
 }

@@ -42,6 +42,10 @@ const isApiRoute = createRouteMatcher(['/api/(.*)']);
 //   - /api/auth/webhook       Svix signature (Clerk webhook)
 //   - guardian checklist      signed guardian link token, no Clerk account
 //   - /api/kiosk/complete-pairing  device pairing happens before any sign-in
+//   - /api/auth/code-login    staff/supervisor code sign-in; there is no Clerk
+//                             session yet. Guarded by the httpOnly
+//                             `ee_device` cookie (paired device) + per-device
+//                             lockout, then mints a Clerk sign-in token
 //   - /api/devices/this-device  signed-out sign-in screen asks "is this a
 //                             paired device?"; answers only from the httpOnly
 //                             `ee_device` cookie (lib/device-session.ts)
@@ -56,6 +60,7 @@ const isPublicApiRoute = createRouteMatcher([
 	'/api/guardian-checklists/by-token',
 	'/api/guardian-checklists/submit',
 	'/api/kiosk/complete-pairing',
+	'/api/auth/code-login',
 	'/api/devices/this-device',
 	'/api/health',
 	'/api/admin/has-admin',

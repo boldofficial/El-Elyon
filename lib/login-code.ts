@@ -110,3 +110,58 @@ export function lockoutAfterFailure(
 	}
 	return null;
 }
+
+// ---------------------------------------------------------------------------
+// Who may sign in with a code on a given device
+// ---------------------------------------------------------------------------
+
+/** The employee a code hash matched, joined with their role row. */
+export interface CodeLoginCandidate {
+	employeeId: string;
+	clerkUserId: string | null;
+	employmentStatus: string | null;
+	// Lower-cased roles.role; null when the employee has no role row.
+	role: string | null;
+	// Union of roles.locations and employees.locations - the same set the
+	// rest of the app treats as "their homes" (db/queries/users.ts).
+	locations: string[];
+}
+
+export type CodeLoginRefusal =
+	| 'no_match' // no employee has this code
+	| 'inactive' // employee marked inactive
+	| 'no_account' // no Clerk account linked
+	| 'admin' // admins sign in with email, never a code
+	| 'unknown_role' // no role row, or a role codes aren't for
+	| 'wrong_home'; // device's home isn't one of theirs (decision 10)
+
+export const CODE_LOGIN_ROLES = ['staff', 'supervisor'] as const;
+
+/**
+ * Decide whether a matched code may sign in on a device at `deviceLocation`.
+ * Every refusal looks the same to the person at the keypad ("Code not
+ * recognised"); the reason is only for the audit log.
+ */
+export function decideCodeLogin(
+	candidate: CodeLoginCandidate | null,
+	deviceLocation: string
+):
+	| {ok: true; clerkUserId: string}
+	| {ok: false; reason: CodeLoginRefusal} {
+	if (!candidate) return {ok: false, reason: 'no_match'};
+	if (candidate.employmentStatus === 'inactive') {
+		return {ok: false, reason: 'inactive'};
+	}
+	if (!candidate.clerkUserId) return {ok: false, reason: 'no_account'};
+	if (candidate.role === 'admin') return {ok: false, reason: 'admin'};
+	if (
+		!candidate.role ||
+		!(CODE_LOGIN_ROLES as readonly string[]).includes(candidate.role)
+	) {
+		return {ok: false, reason: 'unknown_role'};
+	}
+	if (!candidate.locations.includes(deviceLocation)) {
+		return {ok: false, reason: 'wrong_home'};
+	}
+	return {ok: true, clerkUserId: candidate.clerkUserId};
+}

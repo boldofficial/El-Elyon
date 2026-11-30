@@ -47,7 +47,7 @@ The first two findings mean "paired devices only" isn't real today. This feature
 
 Pairing creates a random 32-byte device secret on the server. It's stored only as a SHA-256 hash on the `devices` row and sent to the browser once, as a cookie:
 
-- `ee_device` cookie: `httpOnly`, `Secure`, `SameSite=Strict`, lasts 400 days (the browser maximum), path `/`.
+- `ee_device` cookie: `httpOnly`, `Secure` (in production), `SameSite=Lax`, lasts 400 days (the browser maximum), path `/`. Lax rather than Strict so a staff member who opens the app from a link is still recognised; Lax still withholds the cookie from cross-site POSTs.
 - Page scripts can't read it, and it can't be copied off the screen the way the device ID can.
 - Unpairing a device (setting `isActive = false`, or a new "Unpair" button) kills it at once, because the hash no longer matches an active row.
 
@@ -84,7 +84,7 @@ Public in `src/proxy.ts`'s allowlist, because there's no Clerk session yet. It b
 1. Read `ee_device`, hash it, and load the active `devices` row. If there's none → `403 "This device isn't set up for code sign-in"`.
 2. If `locked_until` is in the future → `429` with the minutes left.
 3. Normalize and hash the code, then find the employee by `login_code_hash`.
-4. Refuse if: no match; the employee is inactive or terminated; the role is `admin` (admins use email); or there's no `clerkUserId`. Every refusal looks the same to the person typing ("Code not recognised") and adds to the device's failure count.
+4. Refuse if: no match; the employee is marked `inactive`; there is no `clerkUserId`; the role (from the `roles` table) is `admin` (admins use email) or anything other than `staff` / `supervisor`. A malformed code also counts as a miss. Every refusal looks the same to the person typing ("Code not recognised") and adds to the device's failure count; the audit log records the real reason.
 5. **Location rule (decision 10):** refuse if the device's location isn't one of the employee's `locations`.
 6. On success: reset the failure count, then `clerkClient.signInTokens.createSignInToken({userId, expiresInSeconds: 60})` and return `{ticket}`.
 7. Write to the audit log on both success and failure (`CODE_LOGIN_SUCCESS` / `CODE_LOGIN_FAILED`, with the device and location, never the code).
@@ -111,7 +111,7 @@ The password-reset email routes were removed in 4ebc6bb (already in deployment),
 
 ### 8. UI
 
-- **Sign-in screen** (`SignInForm`): a 6-box code entry with a large on-screen keyboard for tablets, plus a small **Admin sign in** link that shows the current Clerk form. On a device that isn't paired, the code entry isn't offered at all: it says "This device isn't set up. Ask an admin to pair it." and shows only the admin link.
+- **Sign-in screen** (`SignInForm`): on a paired device, a 6-box code entry with an on-screen keypad (31 keys plus delete; physical keyboards work too), and an **Admin sign in** link that shows the Clerk form (with "Staff: sign in with your code instead" to go back). It submits on the 6th character. On a device that isn't paired, the Clerk email form shows as before, so staff can keep using passwords until the cut-over, with a note that code sign-in needs a paired device.
 - **Employee page (admin):** a "Sign-in code" card with **Generate code** / **Reset code**. The new code is shown once, large, with a Copy button and "Write this down and give it to {name}. It won't be shown again." Admins only (decision 11), checked with `requireRole(['admin'])`.
 - **Devices page (admin):** **Pair this device**, a "Paired" / "Not paired yet" badge on each row, and **Unpair**.
 
