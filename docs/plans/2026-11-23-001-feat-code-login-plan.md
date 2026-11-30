@@ -26,6 +26,11 @@ Decided 2026-09-30 and not reopened:
 8. **Clerk stays the identity store.** The server checks the code, then starts a normal Clerk session. Every existing `requireAuth()` / `requireRole()` check keeps working unchanged.
 9. **"Stays open" means the device stays paired**, not that a person stays signed in. Idle auto sign-out (PR #37) stays.
 
+Decided 2026-11-30:
+
+10. **A code only works at the employee's own homes.** The device's location must be one of the employee's `locations`. Staff who cover several homes need each one listed on their profile.
+11. **Only admins generate and reset codes.** Supervisors can't, for now. It can become a delegated privilege later, the way Manage Staff Directory did.
+
 ## What the code does today (findings, 2026-11-23)
 
 - **Two device systems exist.** The `devices` table is the live one. An admin registers a device by typing in the ID shown on the "Unauthorized Device" screen, and `/`, `/care` and `/admin` check it. The `kiosks` + `kiosk_pairing_tokens` tables and `/kiosk` are half-built and `/kiosk` still shows the Clerk form. **This plan builds on `devices` and leaves `kiosks` alone.**
@@ -80,7 +85,7 @@ Public in `src/proxy.ts`'s allowlist, because there's no Clerk session yet. It b
 2. If `locked_until` is in the future → `429` with the minutes left.
 3. Normalize and hash the code, then find the employee by `login_code_hash`.
 4. Refuse if: no match; the employee is inactive or terminated; the role is `admin` (admins use email); or there's no `clerkUserId`. Every refusal looks the same to the person typing ("Code not recognised") and adds to the device's failure count.
-5. **Location rule (open question 1):** refuse if the device's location isn't one of the employee's `locations`.
+5. **Location rule (decision 10):** refuse if the device's location isn't one of the employee's `locations`.
 6. On success: reset the failure count, then `clerkClient.signInTokens.createSignInToken({userId, expiresInSeconds: 60})` and return `{ticket}`.
 7. Write to the audit log on both success and failure (`CODE_LOGIN_SUCCESS` / `CODE_LOGIN_FAILED`, with the device and location, never the code).
 
@@ -107,7 +112,7 @@ The password-reset email routes were removed in 4ebc6bb (already in deployment),
 ### 8. UI
 
 - **Sign-in screen** (`SignInForm`): a 6-box code entry with a large on-screen keyboard for tablets, plus a small **Admin sign in** link that shows the current Clerk form. On a device that isn't paired, the code entry isn't offered at all: it says "This device isn't set up. Ask an admin to pair it." and shows only the admin link.
-- **Employee page (admin):** a "Sign-in code" card with **Generate code** / **Reset code**. The new code is shown once, large, with a Copy button and "Write this down and give it to {name}. It won't be shown again." Resetting it uses the authorization in `lib/employee-access` ([[employee-edit-authz]]).
+- **Employee page (admin):** a "Sign-in code" card with **Generate code** / **Reset code**. The new code is shown once, large, with a Copy button and "Write this down and give it to {name}. It won't be shown again." Admins only (decision 11), checked with `requireRole(['admin'])`.
 - **Devices page (admin):** **Pair this device**, a "Paired" / "Not paired yet" badge on each row, and **Unpair**.
 
 ## Rollout
@@ -133,11 +138,6 @@ Test everything in this worktree against the local database (`.env.local` → `l
 ## Your piece: `lockoutAfterFailure`
 
 The lockout rule is a trade-off between security and daily use. Codes are typed many times per shift on shared tablets, so a strict lockout punishes a busy home. A loose one lets someone at the device guess. With 31⁶ ≈ 887 million codes and about 25 staff, each guess has roughly a 1-in-35-million chance of hitting someone. So even a fairly loose lockout is safe; what matters is stopping a script from hammering the device.
-
-## Open questions
-
-1. **Location rule:** should a code only work at the employee's own homes (`employees.locations` includes the device's location)? Recommended: **yes**. That's the same rule supervisors already have for the Staff Directory. A floating staff member then needs every home they cover listed on their profile.
-2. **Who can generate and reset codes:** admins only, or supervisors too for staff at their homes? Recommended: **admins only** for now. It can become a delegated privilege later, the way Manage Staff Directory did.
 
 ## Out of scope
 

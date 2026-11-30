@@ -1,0 +1,106 @@
+// Code-based sign-in: pure helpers shared by the code-login endpoint, device
+// pairing and the admin "Sign-in code" card.
+//
+// Plan: docs/plans/2026-11-23-001-feat-code-login-plan.md
+//
+// Server-only (node:crypto). Never import this from a client component - the
+// pepper must never reach the browser.
+
+import {createHash, createHmac, randomBytes, randomInt} from 'node:crypto';
+
+// 31 characters: A-Z without I, L, O (they read as 1 / 0) and digits 2-9
+// (no 0 or 1 for the same reason). 31^6 ≈ 887 million codes.
+export const LOGIN_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const LOGIN_CODE_LENGTH = 6;
+
+const ALPHABET_SET = new Set(LOGIN_CODE_ALPHABET);
+
+// The HMAC key needs real entropy; refuse anything shorter.
+const MIN_PEPPER_LENGTH = 32;
+
+/**
+ * A new random code. `pick` is injectable for tests; production uses
+ * crypto.randomInt (uniform, cryptographically secure - never Math.random).
+ */
+export function generateLoginCode(
+	pick: (max: number) => number = randomInt
+): string {
+	let code = '';
+	for (let i = 0; i < LOGIN_CODE_LENGTH; i++) {
+		code += LOGIN_CODE_ALPHABET[pick(LOGIN_CODE_ALPHABET.length)];
+	}
+	return code;
+}
+
+/**
+ * Canonical form of what someone typed, or null if it can't be a code.
+ * Case-insensitive; spaces and dashes are ignored so "k7m-3qx" and
+ * "K7M 3QX" both work. Characters outside the alphabet (including the
+ * look-alikes I, L, O, 0, 1) make it invalid rather than being guessed at.
+ */
+export function normalizeLoginCode(input: string): string | null {
+	const code = input.toUpperCase().replace(/[\s-]/g, '');
+	if (code.length !== LOGIN_CODE_LENGTH) return null;
+	for (const ch of code) {
+		if (!ALPHABET_SET.has(ch)) return null;
+	}
+	return code;
+}
+
+/** "K7M3QX" -> "K7M 3QX", for showing a new code to an admin once. */
+export function formatLoginCodeForDisplay(code: string): string {
+	return `${code.slice(0, 3)} ${code.slice(3)}`;
+}
+
+/** The HMAC key from env, or null when code sign-in must stay switched off. */
+export function getLoginCodePepper(
+	env: Record<string, string | undefined> = process.env
+): string | null {
+	const pepper = env.LOGIN_CODE_PEPPER;
+	if (!pepper || pepper.length < MIN_PEPPER_LENGTH) return null;
+	return pepper;
+}
+
+/**
+ * Keyed hash stored in employees.login_code_hash. Deterministic (so it can be
+ * looked up by the unique index) but useless without the pepper, so a leaked
+ * employees table doesn't leak codes. Takes an already-normalized code.
+ */
+export function hashLoginCode(normalizedCode: string, pepper: string): string {
+	return createHmac('sha256', pepper).update(normalizedCode).digest('hex');
+}
+
+/** A new device pairing secret for the `ee_device` cookie (256 bits). */
+export function generateDeviceSecret(): string {
+	return randomBytes(32).toString('base64url');
+}
+
+/**
+ * Hash stored in devices.secret_hash. Plain SHA-256 is enough here: the
+ * secret is 256 random bits, so there is nothing to brute-force.
+ */
+export function hashDeviceSecret(secret: string): string {
+	return createHash('sha256').update(secret).digest('hex');
+}
+
+/**
+ * Lockout policy for a device after a wrong code.
+ *
+ * Called with the device's failed-attempt count INCLUDING this failure, and
+ * the current time. Return the moment the device unlocks, or null to let the
+ * next attempt through immediately. A successful sign-in resets the count to
+ * zero, so this only ever sees a run of consecutive failures.
+ *
+ * Requirements (see lib/login-code.test.ts):
+ *   - the result is null or in the future
+ *   - a long run of failures (a script hammering the keypad) must lock
+ */
+export function lockoutAfterFailure(
+	failedAttempts: number,
+	now: Date
+): Date | null {
+	// TODO(you): decide the policy - see "Your piece" in the plan.
+	void failedAttempts;
+	void now;
+	return null;
+}

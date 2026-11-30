@@ -159,7 +159,15 @@ export const employees = pgTable(
 		onboardedBy: varchar('onboarded_by', {length: 255}),
 		onboardedAt: timestamp('onboarded_at'),
 		inviteBounced: boolean('invite_bounced'),
-		inviteResent: integer('invite_resent')
+		inviteResent: integer('invite_resent'),
+
+		// Code-based sign-in (staff + supervisors only; admins use email).
+		// HMAC-SHA256 of the normalized code keyed by LOGIN_CODE_PEPPER - a
+		// keyed hash so the code can be looked up directly (there is no
+		// username). Null = no code issued. See lib/login-code.ts.
+		loginCodeHash: varchar('login_code_hash', {length: 64}),
+		loginCodeSetAt: timestamp('login_code_set_at'),
+		loginCodeSetBy: varchar('login_code_set_by', {length: 255})
 	},
 	(table) => ({
 		workEmailIdx: index('employees_work_email_idx').on(table.workEmail),
@@ -168,7 +176,10 @@ export const employees = pgTable(
 		assignedDeviceIdIdx: index('employees_assigned_device_id_idx').on(
 			table.assignedDeviceId
 		),
-		inviteTokenIdx: index('employees_invite_token_idx').on(table.inviteToken)
+		inviteTokenIdx: index('employees_invite_token_idx').on(table.inviteToken),
+		loginCodeHashUidx: uniqueIndex('employees_login_code_hash_uidx').on(
+			table.loginCodeHash
+		)
 	})
 );
 
@@ -691,9 +702,21 @@ export const devices = pgTable(
 			screenResolution?: string;
 			ipAddress?: string;
 		}>(),
-		notes: text('notes')
+		notes: text('notes'),
+
+		// Pairing credential: SHA-256 of the random secret held only in the
+		// device's httpOnly `ee_device` cookie. Null = registered the old way
+		// (by typed device ID) and not yet paired for code sign-in.
+		secretHash: varchar('secret_hash', {length: 64}),
+		pairedAt: timestamp('paired_at'),
+		pairedBy: varchar('paired_by', {length: 255}),
+
+		// Code sign-in lockout is per device (the code is the only input).
+		failedCodeAttempts: integer('failed_code_attempts').notNull().default(0),
+		lockedUntil: timestamp('locked_until')
 	},
 	(table) => ({
+		secretHashUidx: uniqueIndex('devices_secret_hash_uidx').on(table.secretHash),
 		deviceIdIdx: index('devices_device_id_idx').on(table.deviceId),
 		locationIdx: index('devices_location_idx').on(table.location),
 		isActiveIdx: index('devices_is_active_idx').on(table.isActive)
