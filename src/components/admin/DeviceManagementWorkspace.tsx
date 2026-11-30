@@ -810,8 +810,8 @@ export default function DeviceManagementWorkspace() {
 				{showPairForm && thisDevice && !thisDevice.paired && (
 					<form
 						onSubmit={handlePair}
-						className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-						<div>
+						className="mt-4 flex flex-wrap gap-4 items-end">
+						<div className="flex-1 min-w-[12rem]">
 							<label
 								htmlFor="pairDeviceName"
 								className="block text-sm font-medium text-gray-700 mb-1">
@@ -827,7 +827,7 @@ export default function DeviceManagementWorkspace() {
 								className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
 							/>
 						</div>
-						<div>
+						<div className="flex-1 min-w-[12rem]">
 							<label
 								htmlFor="pairLocation"
 								className="block text-sm font-medium text-gray-700 mb-1">
@@ -847,7 +847,7 @@ export default function DeviceManagementWorkspace() {
 								))}
 							</select>
 						</div>
-						<div className="flex gap-3">
+						<div className="flex gap-3 flex-1 min-w-[12rem]">
 							<select
 								name="pairDeviceType"
 								aria-label="Device type"
@@ -865,7 +865,7 @@ export default function DeviceManagementWorkspace() {
 							</button>
 						</div>
 						{registeredRowForBrowser && (
-							<p className="sm:col-span-3 text-xs text-amber-800">
+							<p className="basis-full text-xs text-amber-800">
 								This browser is already registered as &quot;
 								{registeredRowForBrowser.deviceName}&quot;. Pairing keeps that
 								entry and its history.
