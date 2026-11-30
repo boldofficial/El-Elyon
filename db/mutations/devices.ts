@@ -398,3 +398,83 @@ export async function recordDeviceUsage(
 		location: device.location,
 	};
 }
+
+// ---------------------------------------------------------------------------
+// Device pairing for code sign-in (docs/plans/2026-11-23-001-feat-code-login-plan.md)
+// ---------------------------------------------------------------------------
+
+interface PairDeviceArgs {
+	// The browser's existing device ID (lib/device.ts), so a device that was
+	// registered the old way keeps its row and history when it is paired.
+	deviceId: string;
+	deviceName: string;
+	location: string;
+	deviceType: 'kiosk' | 'mobile' | 'desktop';
+	secretHash: string;
+	pairedBy: string;
+	// Row this browser was previously paired as, if different - its secret
+	// is cleared so one browser is never paired as two devices.
+	previousRowId?: string | null;
+}
+
+// Mutation: pair (or re-pair) a device. Re-pairing rotates the secret, so
+// any other browser still holding the old cookie stops being recognised.
+// Pairing also re-activates the row and clears any code-login lockout.
+//
+// Not wrapped in db.transaction (unsupported on neon-http, see db/index.ts).
+// The steps are ordered so a failure part-way leaves the device unpaired
+// rather than paired twice.
+export async function pairDevice(args: PairDeviceArgs) {
+	const now = new Date();
+
+	const existing = await db.query.devices.findFirst({
+		where: eq(devices.deviceId, args.deviceId),
+	});
+
+	if (args.previousRowId && args.previousRowId !== existing?.id) {
+		await unpairDevice(args.previousRowId);
+	}
+
+	const pairing = {
+		deviceName: args.deviceName,
+		location: args.location,
+		deviceType: args.deviceType,
+		isActive: true,
+		secretHash: args.secretHash,
+		pairedAt: now,
+		pairedBy: args.pairedBy,
+		failedCodeAttempts: 0,
+		lockedUntil: null,
+	};
+
+	if (existing) {
+		const [updated] = await db
+			.update(devices)
+			.set(pairing)
+			.where(eq(devices.id, existing.id))
+			.returning();
+		return updated;
+	}
+
+	const [created] = await db
+		.insert(devices)
+		.values({
+			...pairing,
+			deviceId: args.deviceId,
+			registeredBy: args.pairedBy,
+			registeredAt: now,
+		})
+		.returning();
+	return created;
+}
+
+// Mutation: unpair a device. Its cookie stops working on the next request.
+// The row (and its usage history) stays; it can be paired again later.
+export async function unpairDevice(id: string) {
+	const [updated] = await db
+		.update(devices)
+		.set({secretHash: null, pairedAt: null, pairedBy: null})
+		.where(eq(devices.id, id))
+		.returning();
+	return updated ?? null;
+}

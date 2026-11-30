@@ -493,6 +493,7 @@
 
 import React, {useState, useEffect, useCallback} from 'react';
 import {toast} from 'sonner';
+import {initializeDeviceId} from '@/lib/device';
 
 interface Device {
 	id: string;
@@ -501,6 +502,8 @@ interface Device {
 	location: string;
 	deviceType: 'kiosk' | 'mobile' | 'desktop';
 	isActive: boolean;
+	isPaired: boolean;
+	pairedAt: string | null;
 	lastUsedAt: string | null;
 	metadata?: {
 		browser?: string;
@@ -515,6 +518,10 @@ interface Location {
 	name: string;
 }
 
+type ThisDevice =
+	| {paired: false}
+	| {paired: true; id: string; deviceName: string; location: string};
+
 export default function DeviceManagementWorkspace() {
 	const [showRegisterForm, setShowRegisterForm] = useState(false);
 	const [selectedLocation, setSelectedLocation] = useState<
@@ -523,6 +530,79 @@ export default function DeviceManagementWorkspace() {
 	const [devices, setDevices] = useState<Device[] | undefined>(undefined);
 	const [locations, setLocations] = useState<Location[] | undefined>(undefined);
 	const [loading, setLoading] = useState(true);
+	const [thisDevice, setThisDevice] = useState<ThisDevice | null>(null);
+	const [browserDeviceId, setBrowserDeviceId] = useState<string>('');
+	const [showPairForm, setShowPairForm] = useState(false);
+	const [pairing, setPairing] = useState(false);
+
+	const fetchThisDevice = useCallback(async () => {
+		try {
+			const res = await fetch('/api/devices/this-device');
+			if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+			setThisDevice(await res.json());
+		} catch (error) {
+			console.error('Error checking this device:', error);
+			setThisDevice({paired: false});
+		}
+	}, []);
+
+	useEffect(() => {
+		fetchThisDevice();
+		initializeDeviceId()
+			.then(setBrowserDeviceId)
+			.catch(() => setBrowserDeviceId(''));
+	}, [fetchThisDevice]);
+
+	// If this browser was registered the old way (by typed device ID), pairing
+	// reuses that row, so pre-fill the form from it.
+	const registeredRowForBrowser = devices?.find(
+		(d) => browserDeviceId && d.deviceId === browserDeviceId
+	);
+
+	const handlePair = async (e: React.FormEvent<HTMLFormElement>) => {
+		e.preventDefault();
+		const formData = new FormData(e.currentTarget);
+		setPairing(true);
+		try {
+			const res = await fetch('/api/devices/pair', {
+				method: 'POST',
+				headers: {'Content-Type': 'application/json'},
+				body: JSON.stringify({
+					deviceId: browserDeviceId,
+					deviceName: formData.get('pairDeviceName'),
+					location: formData.get('pairLocation'),
+					deviceType: formData.get('pairDeviceType'),
+				}),
+			});
+			const data = await res.json();
+			if (!res.ok) throw new Error(data.error || 'Failed to pair device');
+			toast.success(`This device is now paired as "${data.deviceName}"`);
+			setShowPairForm(false);
+			await Promise.all([fetchThisDevice(), fetchDevices()]);
+		} catch (error: any) {
+			toast.error(error.message || 'Failed to pair device');
+		} finally {
+			setPairing(false);
+		}
+	};
+
+	const handleUnpair = async (device: {id: string; deviceName: string}) => {
+		if (
+			!confirm(
+				`Unpair "${device.deviceName}"? Staff won't be able to sign in with a code on it until it's paired again.`
+			)
+		)
+			return;
+		try {
+			const res = await fetch(`/api/devices/${device.id}/unpair`, {method: 'POST'});
+			const data = await res.json();
+			if (!res.ok) throw new Error(data.error || 'Failed to unpair device');
+			toast.success(`"${device.deviceName}" unpaired`);
+			await Promise.all([fetchThisDevice(), fetchDevices()]);
+		} catch (error: any) {
+			toast.error(error.message || 'Failed to unpair device');
+		}
+	};
 
 	const fetchDevices = useCallback(async () => {
 		try {
@@ -681,6 +761,118 @@ export default function DeviceManagementWorkspace() {
 					className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
 					{showRegisterForm ? 'Cancel' : '+ Register Device'}
 				</button>
+			</div>
+
+			{/* This device: code sign-in pairing */}
+			<div
+				className={`rounded-lg border p-4 ${
+					thisDevice?.paired
+						? 'bg-green-50 border-green-200'
+						: 'bg-amber-50 border-amber-200'
+				}`}>
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<div>
+						<h3
+							className={`font-semibold ${
+								thisDevice?.paired ? 'text-green-900' : 'text-amber-900'
+							}`}>
+							{thisDevice === null
+								? 'Checking this device…'
+								: thisDevice.paired
+									? `This device is paired as "${thisDevice.deviceName}"`
+									: "This device isn't paired"}
+						</h3>
+						<p
+							className={`text-sm mt-1 ${
+								thisDevice?.paired ? 'text-green-800' : 'text-amber-800'
+							}`}>
+							{thisDevice?.paired
+								? `Staff at ${thisDevice.location} can sign in here with their code.`
+								: 'Pair a facility device so staff and supervisors can sign in on it with their code. Do this on the device itself.'}
+						</p>
+					</div>
+					{thisDevice !== null &&
+						(thisDevice.paired ? (
+							<button
+								onClick={() => handleUnpair(thisDevice)}
+								className="px-4 py-2 border border-green-300 text-green-800 rounded-lg hover:bg-green-100 transition-colors">
+								Unpair this device
+							</button>
+						) : (
+							<button
+								onClick={() => setShowPairForm(!showPairForm)}
+								className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors">
+								{showPairForm ? 'Cancel' : 'Pair this device'}
+							</button>
+						))}
+				</div>
+
+				{showPairForm && thisDevice && !thisDevice.paired && (
+					<form
+						onSubmit={handlePair}
+						className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+						<div>
+							<label
+								htmlFor="pairDeviceName"
+								className="block text-sm font-medium text-gray-700 mb-1">
+								Device name *
+							</label>
+							<input
+								id="pairDeviceName"
+								name="pairDeviceName"
+								required
+								maxLength={255}
+								defaultValue={registeredRowForBrowser?.deviceName ?? ''}
+								placeholder="Front room tablet"
+								className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
+							/>
+						</div>
+						<div>
+							<label
+								htmlFor="pairLocation"
+								className="block text-sm font-medium text-gray-700 mb-1">
+								Home *
+							</label>
+							<select
+								id="pairLocation"
+								name="pairLocation"
+								required
+								defaultValue={registeredRowForBrowser?.location ?? ''}
+								className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white">
+								<option value="">Select home</option>
+								{locations.map((loc) => (
+									<option key={loc.id} value={loc.name}>
+										{loc.name}
+									</option>
+								))}
+							</select>
+						</div>
+						<div className="flex gap-3">
+							<select
+								name="pairDeviceType"
+								aria-label="Device type"
+								defaultValue={registeredRowForBrowser?.deviceType ?? 'kiosk'}
+								className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white">
+								<option value="kiosk">Tablet / kiosk</option>
+								<option value="desktop">Desktop</option>
+								<option value="mobile">Phone</option>
+							</select>
+							<button
+								type="submit"
+								disabled={pairing}
+								className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors disabled:opacity-50">
+								{pairing ? 'Pairing…' : 'Pair'}
+							</button>
+						</div>
+						{registeredRowForBrowser && (
+							<p className="sm:col-span-3 text-xs text-amber-800">
+								This browser is already registered as &quot;
+								{registeredRowForBrowser.deviceName}&quot;. Pairing keeps that
+								entry and its history.
+							</p>
+						)}
+					</form>
+				)}
 			</div>
 
 			{/* Filter */}
@@ -881,6 +1073,9 @@ export default function DeviceManagementWorkspace() {
 								Status
 							</th>
 							<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+								Code sign-in
+							</th>
+							<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
 								Last Used
 							</th>
 							<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -892,7 +1087,7 @@ export default function DeviceManagementWorkspace() {
 						{devices.length === 0 ? (
 							<tr>
 								<td
-									colSpan={7}
+									colSpan={8}
 									className="px-6 py-12 text-center text-gray-500">
 									No devices registered yet. Click &apos;Register Device&apos;
 									to add one.
@@ -927,6 +1122,21 @@ export default function DeviceManagementWorkspace() {
 											{device.isActive ? 'Active' : 'Inactive'}
 										</span>
 									</td>
+									<td className="px-6 py-4 whitespace-nowrap">
+										<span
+											className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
+												device.isPaired
+													? 'bg-green-100 text-green-800'
+													: 'bg-gray-100 text-gray-600'
+											}`}>
+											{device.isPaired ? 'Paired' : 'Not paired yet'}
+										</span>
+										{thisDevice?.paired && thisDevice.id === device.id && (
+											<span className="ml-2 text-xs text-gray-500">
+												(this device)
+											</span>
+										)}
+									</td>
 									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
 										{device.lastUsedAt
 											? new Date(device.lastUsedAt).toLocaleString()
@@ -944,6 +1154,13 @@ export default function DeviceManagementWorkspace() {
 											}`}>
 											{device.isActive ? 'Deactivate' : 'Activate'}
 										</button>
+										{device.isPaired && (
+											<button
+												onClick={() => handleUnpair(device)}
+												className="text-gray-600 hover:text-gray-900">
+												Unpair
+											</button>
+										)}
 										<button
 											onClick={() => handleDelete(device.id)}
 											className="text-red-600 hover:text-red-900">

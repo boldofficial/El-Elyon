@@ -42,6 +42,9 @@ const isApiRoute = createRouteMatcher(['/api/(.*)']);
 //   - /api/auth/webhook       Svix signature (Clerk webhook)
 //   - guardian checklist      signed guardian link token, no Clerk account
 //   - /api/kiosk/complete-pairing  device pairing happens before any sign-in
+//   - /api/devices/this-device  signed-out sign-in screen asks "is this a
+//                             paired device?"; answers only from the httpOnly
+//                             `ee_device` cookie (lib/device-session.ts)
 //   - /api/health             health check
 //   - /api/admin/has-admin    first-run bootstrap, must work before any admin
 //   - /api/care/log-templates static form definitions, no DB access, no PHI
@@ -53,6 +56,7 @@ const isPublicApiRoute = createRouteMatcher([
 	'/api/guardian-checklists/by-token',
 	'/api/guardian-checklists/submit',
 	'/api/kiosk/complete-pairing',
+	'/api/devices/this-device',
 	'/api/health',
 	'/api/admin/has-admin',
 	'/api/care/log-templates',

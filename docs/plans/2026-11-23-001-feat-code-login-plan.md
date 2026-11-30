@@ -133,7 +133,7 @@ Steps 1–3 can be undone just by not using the feature. Step 4 is the cut-over.
 5. Clock-in device fix.
 6. Server-side device enforcement behind the flag, plus password scramble.
 
-Test everything in this worktree against the local database (`.env.local` → `localhost:5432`) and the Clerk test instance before opening the PR.
+Test everything in this worktree against a **Neon branch** (a throwaway copy of the database) and the Clerk test instance before opening the PR. As of 2026-11-30 the worktree's `.env.local` still points at the main Neon database: it has two `DATABASE_URL` lines and the last one, the Neon one, wins. No Postgres is running locally. Migration 0027 must not be applied until `.env.local` points at the branch.
 
 ## Lockout rule (decided 2026-11-30)
 
