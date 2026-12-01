@@ -1,6 +1,6 @@
 import { db } from '../index';
 import { fireEvac, residents } from '../schema';
-import { eq, desc, max } from 'drizzle-orm';
+import { and, eq, desc, max, sql } from 'drizzle-orm';
 import { requireCareAccess, requireSupervisorAccess, logAudit } from '@/lib/db-helpers';
 
 // Mutation: List Fire Evac Plans for a resident
@@ -22,9 +22,14 @@ export async function listFireEvacPlans(clerkUserId: string, residentId: string)
     throw new Error('Access denied to view Fire Evac plans for this resident');
   }
 
+  // Drafts (in-app assessments not yet finalized) are only for the people
+  // preparing them. Drafts have no version, so they sort first.
+  const canSeeDrafts = userRole.role === 'admin' || userRole.role === 'supervisor';
   const plans = await db.query.fireEvac.findMany({
-    where: eq(fireEvac.residentId, residentId),
-    orderBy: [desc(fireEvac.version)],
+    where: canSeeDrafts
+      ? eq(fireEvac.residentId, residentId)
+      : and(eq(fireEvac.residentId, residentId), eq(fireEvac.status, 'final')),
+    orderBy: [sql`${fireEvac.version} desc nulls first`, desc(fireEvac.createdAt)],
   });
 
   return plans;

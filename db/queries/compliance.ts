@@ -2,7 +2,6 @@ import {db} from '../index';
 import {
 	residents,
 	ispFiles,
-	fireEvac,
 	complianceAlerts,
 	roles,
 	employees,
@@ -12,6 +11,8 @@ import {
 import {eq, and, desc, gte, lte, sql, inArray} from 'drizzle-orm';
 import {requireCareAccess, getUserRoleDoc} from '@/lib/db-helpers';
 import {activeResidentsOnly} from '@/lib/resident-status-sql';
+import {findLatestFinalFireEvac} from './fire-evac';
+import {fireEvacAnchorDate, fireEvacDueDate, fireEvacDueState} from '@/lib/fire-evac-status';
 
 // Internal: List residents still placed at the facility (no auth).
 //
@@ -101,23 +102,11 @@ export async function getComplianceOverview(clerkUserId: string) {
 
 	// Get Fire Evac items - now per resident
 	for (const resident of filteredResidents) {
-		const fireEvacPlans = await db.query.fireEvac.findMany({
-			where: eq(fireEvac.residentId, resident.id),
-			orderBy: [desc(fireEvac.createdAt)],
-			limit: 1,
-		});
-
-		const latestPlan = fireEvacPlans[0];
+		const latestPlan = await findLatestFinalFireEvac(resident.id);
 
 		if (latestPlan) {
-			const dueDate =
-				(latestPlan.createdAt?.getTime() || Date.now()) + 365 * 24 * 60 * 60 * 1000;
-			const now = Date.now();
-			const daysUntilDue = Math.ceil((dueDate - now) / (1000 * 60 * 60 * 24));
-
-			let status = 'ok';
-			if (daysUntilDue < 0) status = 'overdue';
-			else if (daysUntilDue <= 30) status = 'due-soon';
+			const dueDate = fireEvacDueDate(latestPlan)?.getTime() ?? Date.now();
+			const status = fireEvacDueState(new Date(dueDate), new Date());
 
 			items.push({
 				id: `fire-evac-${resident.id}`,
@@ -127,7 +116,7 @@ export async function getComplianceOverview(clerkUserId: string) {
 				description: `Version ${latestPlan.version}`,
 				dueDate,
 				status,
-				lastAction: `Uploaded ${new Date(latestPlan.createdAt || Date.now()).toLocaleDateString()}`,
+				lastAction: `${latestPlan.formData ? 'Completed' : 'Uploaded'} ${(fireEvacAnchorDate(latestPlan) ?? new Date()).toLocaleDateString()}`,
 				residentId: resident.id,
 				residentName: resident.name,
 			});
@@ -212,22 +201,11 @@ export async function getFireEvacPlans(clerkUserId: string) {
 	const result = [];
 
 	for (const resident of filteredResidents) {
-		const plans = await db.query.fireEvac.findMany({
-			where: eq(fireEvac.residentId, resident.id),
-			orderBy: [desc(fireEvac.createdAt)],
-			limit: 1,
-		});
+		const plan = await findLatestFinalFireEvac(resident.id);
 
-		if (plans.length > 0) {
-			const plan = plans[0];
-			const dueDate =
-				(plan.createdAt?.getTime() || Date.now()) + 365 * 24 * 60 * 60 * 1000;
-			const now = Date.now();
-			const daysUntilDue = Math.ceil((dueDate - now) / (1000 * 60 * 60 * 24));
-
-			let status = 'ok';
-			if (daysUntilDue < 0) status = 'overdue';
-			else if (daysUntilDue <= 30) status = 'due-soon';
+		if (plan) {
+			const dueDate = fireEvacDueDate(plan)?.getTime() ?? Date.now();
+			const status = fireEvacDueState(new Date(dueDate), new Date());
 
 			result.push({
 				id: plan.id,
@@ -235,7 +213,8 @@ export async function getFireEvacPlans(clerkUserId: string) {
 				residentName: resident.name,
 				location: resident.location,
 				version: plan.version,
-				lastUpload: plan.createdAt?.getTime() || Date.now(),
+				lastUpload: fireEvacAnchorDate(plan)?.getTime() || Date.now(),
+				hasForm: plan.formData != null,
 				nextDue: dueDate,
 				status,
 				fileName: plan.fileName,
@@ -255,14 +234,9 @@ export async function internalListLatestFireEvac() {
 	const result = [];
 
 	for (const resident of residentsList) {
-		const plans = await db.query.fireEvac.findMany({
-			where: eq(fireEvac.residentId, resident.id),
-			orderBy: [desc(fireEvac.createdAt)],
-			limit: 1,
-		});
-
-		if (plans.length > 0) {
-			result.push({...plans[0], residentName: resident.name});
+		const plan = await findLatestFinalFireEvac(resident.id);
+		if (plan) {
+			result.push({...plan, residentName: resident.name});
 		}
 	}
 	return result;
