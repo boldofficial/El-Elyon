@@ -3,6 +3,11 @@
 import {SignIn, SignUp} from '@clerk/nextjs';
 import {useEffect, useState} from 'react';
 import Image from 'next/image';
+import {CodeSignIn} from '@/components/auth/CodeSignIn';
+
+type ThisDevice =
+	| {paired: false}
+	| {paired: true; deviceName: string; location: string};
 
 // Enhanced appearance configuration for sky-blue theme
 const clerkAppearance = {
@@ -84,6 +89,16 @@ const clerkAppearance = {
 
 export function SignInForm() {
 	const [hasAdmin, setHasAdmin] = useState<boolean | undefined>(undefined);
+	const [thisDevice, setThisDevice] = useState<ThisDevice | undefined>(undefined);
+	const [showAdminSignIn, setShowAdminSignIn] = useState(false);
+
+	// Paired facility device? Then staff sign in with a code (plan section 8).
+	useEffect(() => {
+		fetch('/api/devices/this-device')
+			.then((res) => (res.ok ? res.json() : {paired: false}))
+			.then(setThisDevice)
+			.catch(() => setThisDevice({paired: false}));
+	}, []);
 
 	// Check if admin exists
 	useEffect(() => {
@@ -134,7 +149,7 @@ export function SignInForm() {
 	}, [hasAdmin]);
 
 	// Enhanced loading state
-	if (hasAdmin === undefined) {
+	if (hasAdmin === undefined || thisDevice === undefined) {
 		return (
 			<div className="w-full min-h-screen bg-gradient-to-br from-sky-400 to-sky-600 flex items-center justify-center">
 				<div className="text-center">
@@ -177,6 +192,12 @@ export function SignInForm() {
 								</div>
 							</div>
 						</>
+					) : thisDevice.paired && !showAdminSignIn ? (
+						<CodeSignIn
+							deviceName={thisDevice.deviceName}
+							location={thisDevice.location}
+							onUseAdminSignIn={() => setShowAdminSignIn(true)}
+						/>
 					) : (
 						<>
 							<SignIn
@@ -184,20 +205,33 @@ export function SignInForm() {
 								signInUrl="/"
 								appearance={clerkAppearance}
 							/>
-							{/* Enhanced Employee Login Banner */}
-							<div className="mt-8 p-4 bg-gradient-to-r from-sky-50 to-blue-50 border-l-4 border-sky-400 rounded-lg shadow-sm">
-								<div className="flex items-start gap-3">
-									<span className="text-2xl">👋</span>
-									<div>
-										<p className="text-sm font-semibold text-sky-900 mb-1">
-											Employee Login
-										</p>
-										<p className="text-xs text-sky-700">
-											Use the credentials provided by your administrator to access the portal.
-										</p>
+							{thisDevice.paired ? (
+								<div className="mt-6 text-center">
+									<button
+										type="button"
+										onClick={() => setShowAdminSignIn(false)}
+										className="text-sm text-sky-700 hover:text-sky-900 underline underline-offset-2">
+										Staff: sign in with your code instead
+									</button>
+								</div>
+							) : (
+								/* Unpaired device: email sign-in as before (admins, and
+								   staff until the cut-over). */
+								<div className="mt-8 p-4 bg-gradient-to-r from-sky-50 to-blue-50 border-l-4 border-sky-400 rounded-lg shadow-sm">
+									<div className="flex items-start gap-3">
+										<span className="text-2xl">👋</span>
+										<div>
+											<p className="text-sm font-semibold text-sky-900 mb-1">
+												Employee Login
+											</p>
+											<p className="text-xs text-sky-700">
+												Use the credentials provided by your administrator to access the portal.
+												Staff with a sign-in code need a device an admin has paired.
+											</p>
+										</div>
 									</div>
 								</div>
-							</div>
+							)}
 						</>
 					)}
 

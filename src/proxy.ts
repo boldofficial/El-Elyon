@@ -3,6 +3,13 @@ import {NextResponse} from 'next/server';
 import type {NextRequest} from 'next/server';
 import {Ratelimit} from '@upstash/ratelimit';
 import {Redis} from '@upstash/redis';
+import {
+	DEVICE_COOKIE,
+	DEVICE_NOT_PAIRED_PATH,
+	isDeviceEnforcementOn,
+	type DeviceGateDecision,
+} from '@/lib/device-enforcement';
+import {checkDeviceGate} from '@/lib/device-gate';
 
 // Initialize rate limiter (optional - gracefully degrades if Redis not configured)
 let ratelimit: Ratelimit | null = null;
@@ -42,6 +49,13 @@ const isApiRoute = createRouteMatcher(['/api/(.*)']);
 //   - /api/auth/webhook       Svix signature (Clerk webhook)
 //   - guardian checklist      signed guardian link token, no Clerk account
 //   - /api/kiosk/complete-pairing  device pairing happens before any sign-in
+//   - /api/auth/code-login    staff/supervisor code sign-in; there is no Clerk
+//                             session yet. Guarded by the httpOnly
+//                             `ee_device` cookie (paired device) + per-device
+//                             lockout, then mints a Clerk sign-in token
+//   - /api/devices/this-device  signed-out sign-in screen asks "is this a
+//                             paired device?"; answers only from the httpOnly
+//                             `ee_device` cookie (lib/device-session.ts)
 //   - /api/health             health check
 //   - /api/admin/has-admin    first-run bootstrap, must work before any admin
 //   - /api/care/log-templates static form definitions, no DB access, no PHI
@@ -53,10 +67,16 @@ const isPublicApiRoute = createRouteMatcher([
 	'/api/guardian-checklists/by-token',
 	'/api/guardian-checklists/submit',
 	'/api/kiosk/complete-pairing',
+	'/api/auth/code-login',
+	'/api/devices/this-device',
 	'/api/health',
 	'/api/admin/has-admin',
 	'/api/care/log-templates',
 ]);
+
+// Pages a signed-in person on an unpaired device may still open once
+// ENFORCE_DEVICE_COOKIE is on: the page that explains why and signs them out.
+const isDeviceGateExemptPage = createRouteMatcher([DEVICE_NOT_PAIRED_PATH]);
 
 // Clerk middleware with integrated rate limiting
 export default clerkMiddleware(async (auth, request: NextRequest) => {
@@ -100,11 +120,61 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
 	//
 	// A 401 JSON body is returned rather than a sign-in redirect: these are
 	// fetch() callers, and a redirect would be useless to them.
-	if (isApiRoute(request) && !isPublicApiRoute(request)) {
+	const isApi = isApiRoute(request);
+	const isPublicApi = isPublicApiRoute(request);
+
+	if (isApi && !isPublicApi) {
 		const {userId} = await auth();
 
 		if (!userId) {
 			return NextResponse.json({error: 'Unauthorized'}, {status: 401});
+		}
+	}
+
+	// Paired devices only (code sign-in plan, section 5). Off until
+	// ENFORCE_DEVICE_COOKIE=true. Once on, a signed-in person who is neither
+	// on an active paired device nor an admin is turned away from every API
+	// route (401) and every page (sent to /device-not-paired, which lets them
+	// sign out). Signed-out requests are untouched: the sign-in screen and the
+	// public API routes must keep working.
+	if (
+		isDeviceEnforcementOn() &&
+		!isPublicApi &&
+		!isDeviceGateExemptPage(request)
+	) {
+		const {userId} = await auth();
+
+		if (userId) {
+			let decision: DeviceGateDecision;
+			try {
+				decision = await checkDeviceGate(
+					userId,
+					request.cookies.get(DEVICE_COOKIE)?.value ?? null
+				);
+			} catch (error) {
+				// Fail closed for data, open for page shells: a page with no
+				// working API shows nothing anyway.
+				console.error('Device check failed:', error);
+				if (isApi) {
+					return NextResponse.json(
+						{error: 'Device check unavailable'},
+						{status: 503}
+					);
+				}
+				return;
+			}
+
+			if (decision === 'block') {
+				if (isApi) {
+					return NextResponse.json(
+						{error: 'device_not_paired'},
+						{status: 401}
+					);
+				}
+				return NextResponse.redirect(
+					new URL(DEVICE_NOT_PAIRED_PATH, request.url)
+				);
+			}
 		}
 	}
 });

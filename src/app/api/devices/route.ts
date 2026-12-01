@@ -77,7 +77,10 @@ export async function POST(request: Request) {
 			location: location,
 		});
 
-		return NextResponse.json(device, {status: 201});
+		// Never echo the raw row: it carries secret_hash (null here, but keep
+		// the response shape free of pairing columns).
+		const {secretHash: _secretHash, ...publicDevice} = device;
+		return NextResponse.json({...publicDevice, isPaired: false}, {status: 201});
 	} catch (error: any) {
 		console.error('Error registering device:', error);
 		await logAudit({
