@@ -36,6 +36,8 @@ export interface FormEditorProps {
 	onDiscard?: () => Promise<void>;
 	/** Shows "What changed since …" for new versions started from an older one. */
 	compareTo?: {label: string; data: FormData} | null;
+	/** Rendered above the first section (e.g. version label / effective date). */
+	topSlot?: React.ReactNode;
 	/** Rendered under the form (e.g. the signatures panel). */
 	children?: React.ReactNode;
 }
@@ -576,6 +578,8 @@ export default function FormEditor(props: FormEditorProps) {
 								))}
 							</select>
 						</div>
+
+						{props.topSlot}
 
 						{props.compareTo && (
 							<details className="rounded-lg border border-blue-200 bg-blue-50/60 p-4 text-sm" open={changes.length > 0 && changes.length <= 8}>

@@ -2,6 +2,7 @@ import {db} from '../index';
 import {isp, ispFiles, ispFileAcknowledgments, complianceAlerts, residents} from '../schema';
 import {eq, and, sql, InferInsertModel, InferSelectModel, isNull, or} from 'drizzle-orm';
 import {requireCareAccess, logAudit} from '@/lib/db-helpers';
+import {assertFormIspActivatable} from './isp-forms';
 
 type IspInsert = InferInsertModel<typeof isp>;
 type IspSelect = InferSelectModel<typeof isp>;
@@ -133,6 +134,10 @@ export async function activateISPFile(ispFileId: string, activatedByClerkUserId:
   if (!ispFileToActivate) {
     throw new Error('ISP file not found');
   }
+
+  // In-app plans must be finalized, unaltered and allowed by the signature
+  // rule (lib/forms/signatures.ts decideActivation) before they go live.
+  await assertFormIspActivatable(ispFileToActivate);
 
   // Archive any currently active ISP for this resident
   await db.update(ispFiles)

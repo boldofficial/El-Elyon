@@ -9,6 +9,11 @@ import {
   updateISPFile,
 } from '@/db/mutations/isp';
 import { auth, clerkClient } from '@clerk/nextjs/server';
+import { residentInScope } from '@/lib/db-helpers';
+import { db } from '@/db/index';
+import { ispFiles } from '@/db/schema';
+import { eq } from 'drizzle-orm';
+import { formErrorResponse } from '@/lib/forms/errors';
 
 export async function GET(req: NextRequest) {
   try {
@@ -91,12 +96,29 @@ export async function PUT(req: NextRequest) {
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    await requireAdminOrSupervisorAccess(userId); // Only supervisors/admins can activate ISP files
+    const userRole = await requireAdminOrSupervisorAccess(userId); // Only supervisors/admins can activate ISP files
 
     const { ispFileId } = await req.json();
 
     if (!ispFileId) {
       return NextResponse.json({ error: 'ISP File ID is required' }, { status: 400 });
+    }
+
+    // Supervisors may only activate plans for residents at their own houses.
+    const target = await db.query.ispFiles.findFirst({
+      where: eq(ispFiles.id, ispFileId),
+      columns: { residentId: true },
+    });
+    if (
+      !target ||
+      !(await residentInScope({
+        clerkUserId: userId,
+        userRole,
+        residentId: target.residentId,
+        auditDetail: 'isp_file_activate_cross_location',
+      }))
+    ) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
     const clerkUser = await (await clerkClient()).users.getUser(userId);
@@ -107,7 +129,8 @@ export async function PUT(req: NextRequest) {
     const activatedISP = await activateISPFile(ispFileId, activatedBy);
     return NextResponse.json(activatedISP);
   } catch (error) {
-    return internalServerError(error, 'ActivateISPFile');
+    // Maps "not finalized / signatures pending" (409) and access errors.
+    return formErrorResponse(error, 'ActivateISPFile');
   }
 }
 

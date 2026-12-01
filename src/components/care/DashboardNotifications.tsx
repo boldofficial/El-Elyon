@@ -10,6 +10,7 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {toast} from 'sonner';
 import DocumentViewerModal from '@/components/shared/DocumentViewerModal';
+import IspPlan from '../forms/IspPlan';
 import {
 	GLUCOSE_STATUS_LABELS,
 	formatGlucoseReading,
@@ -26,9 +27,11 @@ interface PendingIspAck {
 	location: string | null;
 	versionLabel: string;
 	effectiveDate: string;
-	fileName: string;
-	fileStorageId: string;
-	contentType: string;
+	// Null for plans filled in the app; those open in the plan viewer.
+	fileName: string | null;
+	fileStorageId: string | null;
+	contentType: string | null;
+	hasForm?: boolean;
 }
 
 interface Memo {
@@ -403,15 +406,18 @@ export default function DashboardNotifications() {
 				</Bucket>
 			)}
 
+			{viewingIsp?.hasForm && (
+				<IspPlan id={viewingIsp.ispFileId} onClose={() => setViewingIsp(null)} onChanged={() => {}} />
+			)}
 			<DocumentViewerModal
-				isOpen={!!viewingIsp}
+				isOpen={!!viewingIsp && !viewingIsp.hasForm}
 				onClose={() => setViewingIsp(null)}
 				document={
 					viewingIsp
 						? {
-								fileStorageId: viewingIsp.fileStorageId,
-								fileName: viewingIsp.fileName,
-								contentType: viewingIsp.contentType,
+								fileStorageId: viewingIsp.fileStorageId ?? '',
+								fileName: viewingIsp.fileName ?? '',
+								contentType: viewingIsp.contentType ?? '',
 							}
 						: null
 				}

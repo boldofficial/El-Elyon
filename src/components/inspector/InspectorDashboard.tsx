@@ -9,6 +9,7 @@ import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {toast} from 'sonner';
 import SharedIncidentsAccordion from '@/components/care/SharedIncidentsAccordion';
 import CareLogReportPrintBar from '@/components/care/CareLogReportPrintBar';
+import InspectorFormViewer from './InspectorFormViewer';
 import {INSPECTOR_RECENT_LOG_LIMIT} from '@/lib/care-log-report';
 import {formatLoggedForDate} from '@/lib/care-log-policy';
 import type {
@@ -407,6 +408,7 @@ export default function InspectorDashboard() {
 										).toLocaleDateString()}`,
 										fileStorageId: i.fileStorageId,
 										fileName: i.fileName,
+										form: i.hasForm ? {type: 'isp' as const, id: i.id} : undefined,
 									}))}
 								/>
 							</Section>
@@ -425,6 +427,7 @@ export default function InspectorDashboard() {
 										}`,
 										fileStorageId: p.fileStorageId,
 										fileName: p.fileName,
+										form: p.hasForm ? {type: 'fire_evac' as const, id: p.id} : undefined,
 									}))}
 								/>
 							</Section>
@@ -981,8 +984,11 @@ function DocList({
 		subtitle: string;
 		fileStorageId?: string | null;
 		fileName?: string | null;
+		/** Filled in the app: opens the read-only form view instead of a download. */
+		form?: {type: 'isp' | 'fire_evac'; id: string};
 	}[];
 }) {
+	const [viewing, setViewing] = useState<{type: 'isp' | 'fire_evac'; id: string; title: string} | null>(null);
 	if (items.length === 0) {
 		return (
 			<div className="bg-white border rounded-lg p-8 text-center text-gray-500">
@@ -1000,7 +1006,14 @@ function DocList({
 						<p className="text-sm font-medium text-gray-900">{item.title}</p>
 						<p className="text-xs text-gray-500">{item.subtitle}</p>
 					</div>
-					{item.fileStorageId ? (
+					{item.form ? (
+						<button
+							type="button"
+							onClick={() => setViewing({...item.form!, title: `${item.title} · ${item.subtitle}`})}
+							className="flex-shrink-0 text-sm font-medium text-blue-600 hover:text-blue-800">
+							View
+						</button>
+					) : item.fileStorageId ? (
 						<a
 							href={downloadHref(item.fileStorageId)}
 							target="_blank"
@@ -1013,6 +1026,7 @@ function DocList({
 					)}
 				</div>
 			))}
+			{viewing && <InspectorFormViewer doc={viewing} onClose={() => setViewing(null)} />}
 		</div>
 	);
 }

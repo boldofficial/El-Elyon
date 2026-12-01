@@ -2,11 +2,13 @@
 
 import React, {useState, useEffect} from 'react';
 import {toast} from 'sonner';
+import FormDocumentViewer from '../forms/FormDocumentViewer';
 
 export default function CareDocumentsWorkspace() {
   const [documents, setDocuments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [openForm, setOpenForm] = useState<{source: 'isp' | 'fire_evac'; id: string} | null>(null);
 
   const fetchDocuments = async () => {
     setLoading(true);
@@ -103,12 +105,21 @@ export default function CareDocumentsWorkspace() {
                                     {new Date(doc.uploadedAt).toLocaleDateString()}
                                 </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                    <button 
-                                        onClick={() => handleDownload(doc.fileStorageId)}
-                                        className="text-blue-600 hover:text-blue-900"
-                                    >
-                                        Download
-                                    </button>
+                                    {doc.hasForm ? (
+                                      <button
+                                          onClick={() => setOpenForm({source: doc.source, id: doc.id})}
+                                          className="text-blue-600 hover:text-blue-900"
+                                      >
+                                          Open
+                                      </button>
+                                    ) : (
+                                      <button 
+                                          onClick={() => handleDownload(doc.fileStorageId)}
+                                          className="text-blue-600 hover:text-blue-900"
+                                      >
+                                          Download
+                                      </button>
+                                    )}
                                 </td>
                             </tr>
                         ))}
@@ -117,6 +128,7 @@ export default function CareDocumentsWorkspace() {
             </div>
         </div>
       )}
+      <FormDocumentViewer doc={openForm} onClose={() => setOpenForm(null)} />
     </div>
   );
 }

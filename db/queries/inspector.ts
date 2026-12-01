@@ -94,6 +94,8 @@ export async function getInspectorLocationData(location: string) {
 				fileStorageId: f.fileStorageId,
 				fileName: f.fileName,
 				status: f.status,
+				// In-app plans have no file; the inspector opens /api/inspector/forms.
+				hasForm: f.formData != null && f.finalizedAt != null,
 		  }))
 		: [];
 
