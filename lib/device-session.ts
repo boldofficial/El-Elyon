@@ -14,8 +14,9 @@ import {cache} from 'react';
 import {cookies} from 'next/headers';
 import {getActiveDeviceBySecretHash} from '@/db/queries/devices';
 import {hashDeviceSecret} from '@/lib/login-code';
+import {DEVICE_COOKIE} from '@/lib/device-enforcement';
 
-export const DEVICE_COOKIE = 'ee_device';
+export {DEVICE_COOKIE};
 
 // 400 days: the longest lifetime browsers accept for a cookie.
 const DEVICE_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;

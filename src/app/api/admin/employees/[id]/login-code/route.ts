@@ -24,6 +24,8 @@ import {
 	formatLoginCodeForDisplay,
 	getLoginCodePepper,
 } from '@/lib/login-code';
+import {isDeviceEnforcementOn} from '@/lib/device-enforcement';
+import {scrambleClerkPassword} from '@/lib/password-scramble';
 
 // The new code is in the POST body; never let anything cache these.
 const NO_STORE = {'Cache-Control': 'no-store'};
@@ -107,8 +109,36 @@ export async function POST(_request: Request, {params}: Params) {
 		location: '',
 	});
 
+	// After the cut-over (enforcement on) a code replaces the password at
+	// once, so a new hire never has a working password. Before it, passwords
+	// keep working until the admin runs the scramble (plan, Rollout step 4).
+	let passwordScrambled = false;
+	let passwordScrambleFailed = false;
+	if (isDeviceEnforcementOn() && employee.clerkUserId) {
+		try {
+			await scrambleClerkPassword(employee.clerkUserId);
+			passwordScrambled = true;
+			await logAudit({
+				clerkUserId: userId,
+				event: 'PASSWORD_SCRAMBLED',
+				details: `employee=${employee.id} name="${employee.name}" on=code_issue`,
+				deviceId: 'system',
+				location: '',
+			});
+		} catch (error) {
+			// The code is issued either way; the admin can rerun the scramble.
+			console.error(`Password scramble failed for employee ${employee.id}:`, error);
+			passwordScrambleFailed = true;
+		}
+	}
+
 	return NextResponse.json(
-		{code: formatLoginCodeForDisplay(code), setAt},
+		{
+			code: formatLoginCodeForDisplay(code),
+			setAt,
+			passwordScrambled,
+			passwordScrambleFailed,
+		},
 		{headers: NO_STORE}
 	);
 }

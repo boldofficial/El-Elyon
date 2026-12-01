@@ -62,6 +62,11 @@ export function LoginCodeCard({
 			const data = await res.json();
 			if (!res.ok) throw new Error(data.error || 'Failed to generate a code');
 			setNewCode(data.code);
+			if (data.passwordScrambleFailed) {
+				toast.warning(
+					`Code issued, but ${employeeName}'s old password couldn't be replaced. Run the password scramble on the Devices page.`
+				);
+			}
 			await load();
 		} catch (error: any) {
 			toast.error(error.message || 'Failed to generate a code');

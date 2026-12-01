@@ -193,3 +193,33 @@ export function codeIssueRefusal(employee: {
 	}
 	return null;
 }
+
+/**
+ * Why the cut-over's password scramble (plan section 6) leaves this person's
+ * password alone, or null if it should be replaced with a random one.
+ *
+ * Only people who could sign in with a code are scrambled. Anyone without a
+ * code yet is skipped: their password is still their only way in, and the
+ * admin gives them a code and runs the scramble again.
+ */
+export function passwordScrambleSkipReason(employee: {
+	clerkUserId: string | null;
+	employmentStatus: string | null;
+	role: string | null;
+	hasCode: boolean;
+}): string | null {
+	const refusal = codeIssueRefusal(employee);
+	if (refusal) return refusal;
+	if (!employee.hasCode) {
+		return 'No sign-in code yet, so their password is still their only way in.';
+	}
+	return null;
+}
+
+/**
+ * A password nobody will ever know: 256 random bits, base64url (43
+ * characters, inside Clerk's 72-character limit).
+ */
+export function generateUnusablePassword(): string {
+	return randomBytes(32).toString('base64url');
+}

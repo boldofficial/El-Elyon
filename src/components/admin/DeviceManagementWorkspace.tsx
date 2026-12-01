@@ -494,6 +494,7 @@
 import React, {useState, useEffect, useCallback} from 'react';
 import {toast} from 'sonner';
 import {initializeDeviceId} from '@/lib/device';
+import PasswordCutoverCard from './PasswordCutoverCard';
 
 interface Device {
 	id: string;
@@ -1173,6 +1174,8 @@ export default function DeviceManagementWorkspace() {
 					</tbody>
 				</table>
 			</div>
+
+			<PasswordCutoverCard />
 
 			{/* Device ID Helper */}
 			<div className="bg-blue-50 border border-blue-200 rounded-lg p-4">

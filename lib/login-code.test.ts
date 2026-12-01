@@ -13,8 +13,11 @@ import {
 	normalizeLoginCode,
 	decideCodeLogin,
 	codeIssueRefusal,
+	passwordScrambleSkipReason,
+	generateUnusablePassword,
 	type CodeLoginCandidate,
 } from './login-code';
+import {decideDeviceGate, isDeviceEnforcementOn} from './device-enforcement';
 
 const PEPPER = 'p'.repeat(32);
 
@@ -160,4 +163,43 @@ test('codes can only be issued to active staff and supervisors with an account',
 	assert.match(codeIssueRefusal({...ok, role: null}) ?? '', /Only staff/);
 	assert.match(codeIssueRefusal({...ok, clerkUserId: null}) ?? '', /account/);
 	assert.match(codeIssueRefusal({...ok, employmentStatus: 'inactive'}) ?? '', /inactive/);
+});
+
+test('password scramble: only staff and supervisors who already have a code', () => {
+	const ok = {clerkUserId: 'user_1', employmentStatus: 'active', role: 'staff', hasCode: true};
+	assert.equal(passwordScrambleSkipReason(ok), null);
+	assert.equal(passwordScrambleSkipReason({...ok, role: 'supervisor'}), null);
+	assert.match(passwordScrambleSkipReason({...ok, hasCode: false}) ?? '', /No sign-in code/);
+	assert.match(passwordScrambleSkipReason({...ok, role: 'admin'}) ?? '', /Admins/);
+	assert.match(passwordScrambleSkipReason({...ok, clerkUserId: null}) ?? '', /account/);
+	assert.match(passwordScrambleSkipReason({...ok, employmentStatus: 'inactive'}) ?? '', /inactive/);
+});
+
+test('unusable passwords are long, random and within Clerk limits', () => {
+	const a = generateUnusablePassword();
+	const b = generateUnusablePassword();
+	assert.notEqual(a, b);
+	assert.equal(a.length, 43);
+	assert.ok(a.length <= 72);
+	assert.match(a, /^[A-Za-z0-9_-]+$/);
+});
+
+test('device enforcement is off unless the switch says exactly true', () => {
+	assert.equal(isDeviceEnforcementOn({}), false);
+	assert.equal(isDeviceEnforcementOn({ENFORCE_DEVICE_COOKIE: ''}), false);
+	assert.equal(isDeviceEnforcementOn({ENFORCE_DEVICE_COOKIE: 'false'}), false);
+	assert.equal(isDeviceEnforcementOn({ENFORCE_DEVICE_COOKIE: '1'}), false);
+	assert.equal(isDeviceEnforcementOn({ENFORCE_DEVICE_COOKIE: 'yes'}), false);
+	assert.equal(isDeviceEnforcementOn({ENFORCE_DEVICE_COOKIE: 'true'}), true);
+	assert.equal(isDeviceEnforcementOn({ENFORCE_DEVICE_COOKIE: ' TRUE '}), true);
+});
+
+test('device gate: a paired device lets anyone in; elsewhere only admins', () => {
+	assert.equal(decideDeviceGate({onPairedDevice: true, role: 'staff'}), 'allow');
+	assert.equal(decideDeviceGate({onPairedDevice: true, role: null}), 'allow');
+	assert.equal(decideDeviceGate({onPairedDevice: false, role: 'admin'}), 'allow');
+	assert.equal(decideDeviceGate({onPairedDevice: false, role: 'Admin'}), 'allow');
+	assert.equal(decideDeviceGate({onPairedDevice: false, role: 'staff'}), 'block');
+	assert.equal(decideDeviceGate({onPairedDevice: false, role: 'supervisor'}), 'block');
+	assert.equal(decideDeviceGate({onPairedDevice: false, role: null}), 'block');
 });

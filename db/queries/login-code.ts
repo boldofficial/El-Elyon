@@ -40,6 +40,35 @@ export async function findCodeLoginCandidate(
 	};
 }
 
+/**
+ * Every employee with what the password scramble needs to decide about them
+ * (lib/login-code.ts passwordScrambleSkipReason), sorted by name.
+ */
+export async function listPasswordScrambleCandidates() {
+	const rows = await db
+		.select({
+			employeeId: employees.id,
+			name: employees.name,
+			clerkUserId: employees.clerkUserId,
+			employmentStatus: employees.employmentStatus,
+			role: roles.role,
+			codeSetAt: employeeLoginCodes.setAt,
+		})
+		.from(employees)
+		.leftJoin(roles, eq(roles.clerkUserId, employees.clerkUserId))
+		.leftJoin(employeeLoginCodes, eq(employeeLoginCodes.employeeId, employees.id))
+		.orderBy(employees.name);
+
+	return rows.map((row) => ({
+		employeeId: row.employeeId,
+		name: row.name,
+		clerkUserId: row.clerkUserId,
+		employmentStatus: row.employmentStatus,
+		role: row.role?.toLowerCase() ?? null,
+		hasCode: row.codeSetAt !== null,
+	}));
+}
+
 /** When (and by whom) an employee's current code was set, or null. */
 export async function getLoginCodeStatus(employeeId: string) {
 	const [row] = await db

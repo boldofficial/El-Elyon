@@ -96,17 +96,29 @@ The browser then calls `signIn.create({strategy: 'ticket', ticket})` and `setAct
 
 ### 5. Enforce the device on the server
 
-`lib/auth.ts`: `getCurrentUser()` (and so `requireAuth`, `requireRole` and `requireRoleOrPrivilege`) checks that a non-admin request carries a valid `ee_device` cookie for an active device. Without one → treated as signed out (`401`).
+**In the proxy (`src/proxy.ts`), not `lib/auth.ts`** (changed 2026-12-01: only 9 routes use `lib/auth.ts`; 176 call Clerk's `auth()` directly). For every signed-in request, page or API, except the public API allowlist and `/device-not-paired`:
 
-- This is what makes "paired devices only" true. The page-level `/api/devices/check` screen stays as the friendly message.
+- An active paired device (`ee_device` cookie) → allowed, whoever is signed in.
+- Otherwise an admin (role row) → allowed from anywhere.
+- Otherwise → API routes get `401 {error: 'device_not_paired'}`; pages redirect to `/device-not-paired`, which explains and offers Sign out.
+- If the check itself errors: API `503`, page shells pass (they show nothing without their APIs).
+
+Rules in `lib/device-enforcement.ts` (pure, tested), lookups in `lib/device-gate.ts`. The device is checked first, so a paired tablet costs one lookup; the role is only read for unpaired browsers. Both results are cached in memory for 15 seconds, so unpairing or deactivating a device takes up to 15 seconds to bite.
+
 - **It ships behind `ENFORCE_DEVICE_COOKIE=true`** and stays off until every facility device has been paired again (see Rollout). Switching it on before then would lock out every staff member.
-- The paired device is also cached per request so clock-in can use it (section 7).
+- Signed-out requests are never touched, so the sign-in screen and code sign-in keep working.
 
 ### 6. Make passwords unusable for staff and supervisors
 
 Clerk can't turn off passwords for some users only. Once a person has a code, the server gives their Clerk account a random password nobody knows (`users.updateUser({password, skipPasswordChecks: true})`). Even before that, section 5 means a stolen password is useless away from a paired device.
 
 The password-reset email routes were removed in 4ebc6bb (already in deployment), so there's no way to get a password back.
+
+Built 2026-12-01:
+- **Devices page → "Staff password cut-over" card** (admins only): *Preview* lists who would be touched and who is left alone with the reason; *Replace N passwords* (with confirm) then sets a random 43-character password on each (`skipPasswordChecks`), audits `PASSWORD_SCRAMBLED` / `PASSWORD_SCRAMBLE_FAILED`, and lists the result. Route: `/api/admin/login-codes/password-scramble` (GET preview, POST run). Clerk user IDs never reach the browser.
+- **Who:** active staff and supervisors with an account **and a code** (`passwordScrambleSkipReason`). People without a code are skipped, since their password is still their only way in. Safe to run again after handing out more codes.
+- **Sessions are not signed out**, so staff mid-shift aren't interrupted; sessions on unpaired devices are already turned away by section 5.
+- **After the cut-over** (`ENFORCE_DEVICE_COOKIE` on), issuing or resetting a code also scrambles that person's password straight away, so new hires never have a working password. If Clerk refuses, the code is still issued and the admin is told to rerun the scramble.
 
 ### 7. Clock-in records the real device
 
@@ -134,7 +146,7 @@ Steps 1–3 can be undone just by not using the feature. Step 4 is the cut-over.
 3. `POST /api/auth/code-login` + proxy allowlist + code entry on the sign-in screen.
 4. Admin "Sign-in code" card.
 5. Clock-in device fix.
-6. Server-side device enforcement behind the flag, plus password scramble.
+6. Server-side device enforcement behind the flag, plus password scramble. (Done 2026-12-01.)
 
 Test everything in this worktree against a **Neon branch** (a throwaway copy of the database) and the Clerk test instance before opening the PR. As of 2026-11-30 the worktree's `.env.local` still points at the main Neon database: it has two `DATABASE_URL` lines and the last one, the Neon one, wins. No Postgres is running locally. Migration 0027 must not be applied until `.env.local` points at the branch.
 
