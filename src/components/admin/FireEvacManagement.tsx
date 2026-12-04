@@ -54,8 +54,10 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
     notes: "",
   });
 
-  const fetchFireEvacPlans = useCallback(async () => {
-    setLoadingPlans(true);
+  // `silent` refreshes the list behind an open assessment. The full-panel spinner
+  // unmounts the panel's children, which would remount the open editor.
+  const fetchFireEvacPlans = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoadingPlans(true);
     try {
       const [res, roleRes] = await Promise.all([
         fetch(`/api/care/fire-evac-plans?residentId=${residentId}`),
@@ -524,7 +526,7 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
           id={openFormId}
           canEdit={canManage}
           onClose={() => setOpenFormId(null)}
-          onChanged={() => void fetchFireEvacPlans()}
+          onChanged={() => void fetchFireEvacPlans({ silent: true })}
         />
       )}
     </div>

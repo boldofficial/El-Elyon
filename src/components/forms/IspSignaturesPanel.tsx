@@ -156,7 +156,11 @@ export default function IspSignaturesPanel({
 		}
 	};
 
-	const signedCount = participants.filter((p) => live(p.index)?.status === 'signed').length;
+	// Count against required participants only: someone marked "Not required"
+	// should not make a fully signed plan read as incomplete.
+	const requiredParticipants = participants.filter((p) => live(p.index)?.required !== false);
+	const signedCount = requiredParticipants.filter((p) => live(p.index)?.status === 'signed').length;
+	const optionalSigned = participants.filter((p) => live(p.index)?.required === false && live(p.index)?.status === 'signed').length;
 	const isActive = status === 'active';
 	const isArchived = status === 'archived';
 
@@ -168,7 +172,8 @@ export default function IspSignaturesPanel({
 						Signatures
 					</h3>
 					<p className="mt-0.5 text-sm text-gray-600">
-						{signedCount} of {participants.length} participant{participants.length === 1 ? '' : 's'} signed. Each signature is tied to this exact version of the plan.
+						{signedCount} of {requiredParticipants.length} required signature{requiredParticipants.length === 1 ? '' : 's'} collected
+						{optionalSigned > 0 ? ` (plus ${optionalSigned} optional)` : ''}. Each signature is tied to this exact version of the plan.
 					</p>
 				</div>
 				<span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-700">

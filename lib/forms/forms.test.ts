@@ -6,7 +6,7 @@ import {fireEvacAssessmentDef, fireEvacFinalizeProblems} from './fire-evac-asses
 import {ispCopyForNewVersion, ispDaneAfhDef, ispFinalizeProblems, ispParticipants} from './isp-dane-afh';
 import {getFormDef, CURRENT_FIRE_EVAC_FORM, CURRENT_ISP_FORM} from './registry';
 import {summarizeSignatures, type SignatureRecord} from './signatures';
-import {FormValidationError, diffFormData, normalizeFormData, sectionProgress, type FormData} from './types';
+import {FormValidationError, diffFormData, displayValue, normalizeFormData, sectionProgress, type FormData} from './types';
 
 // All names below are invented. Never use real resident data in tests.
 
@@ -156,7 +156,7 @@ test('diffFormData lists only changed fields, in form order, with readable value
 	assert.deepEqual(
 		changes.map((c) => [c.sectionId, c.fieldKey, c.before, c.after]),
 		[
-			['header', 'planStart', '2026-06', '2026-12'],
+			['header', 'planStart', 'June 2026', 'December 2026'],
 			['health', 'seizures', 'No', 'Yes'],
 			['goals', 'goals', 'Walk daily', 'Walk daily\nCook a meal']
 		]
@@ -212,4 +212,13 @@ test('summarizeSignatures counts required signatures on the current content only
 	assert.equal(summarizeSignatures('h1', [sig({status: 'signed'})]).executed, true);
 	assert.equal(summarizeSignatures('h1', []).executed, false, 'nobody asked to sign is not "executed"');
 	assert.equal(summarizeSignatures(null, [sig({status: 'signed'})]).executed, false);
+});
+
+test('displayValue formats months and dates without time zone drift', () => {
+	const month = {kind: 'month', key: 'planStart', label: 'Plan start'} as const;
+	const date = {kind: 'date', key: 'dateCompleted', label: 'Date'} as const;
+	assert.equal(displayValue(month, '2026-12'), 'December 2026');
+	assert.equal(displayValue(month, '2027-01'), 'January 2027');
+	assert.equal(displayValue(date, '2026-12-03'), '12/3/2026');
+	assert.equal(displayValue(date, ''), '');
 });

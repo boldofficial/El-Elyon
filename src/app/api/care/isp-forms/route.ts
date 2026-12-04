@@ -2,6 +2,8 @@ import {NextRequest, NextResponse} from 'next/server';
 import {auth} from '@clerk/nextjs/server';
 import {createIspDraft, ispPrefill} from '@/db/mutations/isp-forms';
 import {formErrorResponse} from '@/lib/forms/errors';
+import {getOperationalTimeZone} from '@/db/queries/care';
+import {computeOperationalDate} from '@/lib/operational-time';
 
 /** GET ?residentId= — header/participant prefill and "start from current plan". */
 export async function GET(req: NextRequest) {
@@ -28,7 +30,12 @@ export async function POST(req: NextRequest) {
 		const row = await createIspDraft(userId, body.residentId, {
 			formData: body.formData ?? {},
 			versionLabel: typeof body.versionLabel === 'string' ? body.versionLabel : undefined,
-			effectiveDate: typeof body.effectiveDate === 'string' ? body.effectiveDate : undefined
+			// Default to today in the homes' time zone: a bare `new Date()` is UTC
+			// and reads as tomorrow every evening in Wisconsin.
+			effectiveDate:
+				typeof body.effectiveDate === 'string'
+					? body.effectiveDate
+					: computeOperationalDate(new Date(), await getOperationalTimeZone())
 		});
 		return NextResponse.json({id: row.id}, {status: 201});
 	} catch (error) {

@@ -3,6 +3,7 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {toast} from 'sonner';
 import {Loader2} from 'lucide-react';
+import BodyPortal from './BodyPortal';
 import FormEditor from './FormEditor';
 import IspSignaturesPanel, {type ActivationInfo, type PublicSignature} from './IspSignaturesPanel';
 import {printForm, type PrintSignature} from './printForm';
@@ -36,7 +37,10 @@ async function errorMessage(res: Response, fallback: string) {
 }
 
 function verificationText(s: IspFormResponse['signatures'][number]) {
-	if (s.method === 'in_person') return s.facilitatedByName ? `Signed in person, facilitated by ${s.facilitatedByName}` : 'Signed in person';
+	if (s.method === 'in_person') {
+		if (s.status !== 'signed') return s.status === 'pending' ? 'Not yet signed' : '';
+		return s.facilitatedByName ? `Signed in person, facilitated by ${s.facilitatedByName}` : 'Signed in person';
+	}
 	if (s.status === 'signed') return `Email link + one-time code to ${s.signerEmail ? s.signerEmail.replace(/^(.).*(@.*)$/, '$1***$2') : 'signer'} verified`;
 	if (s.status === 'pending') return s.lastSentAt ? 'Link sent, not yet signed' : 'Not yet signed';
 	return '';
@@ -45,7 +49,21 @@ function verificationText(s: IspFormResponse['signatures'][number]) {
 const inputClass =
 	'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:bg-gray-50';
 
-export default function IspPlan({id, onClose, onChanged}: {id: string; onClose: () => void; onChanged: () => void}) {
+interface IspPlanProps {
+	id: string;
+	onClose: () => void;
+	onChanged: () => void;
+}
+
+export default function IspPlan(props: IspPlanProps) {
+	return (
+		<BodyPortal>
+			<IspPlanScreen {...props} />
+		</BodyPortal>
+	);
+}
+
+function IspPlanScreen({id, onClose, onChanged}: IspPlanProps) {
 	const [row, setRow] = useState<IspFormResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [meta, setMeta] = useState<{versionLabel: string; effectiveDate: string} | null>(null);

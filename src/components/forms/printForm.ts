@@ -183,6 +183,12 @@ function participantsHtml(section: SectionDef, data: FormData, input: FormPrintI
 	</table>`;
 }
 
+/** A pending row has no method yet unless a link went out; in-person is only the storage default. */
+function methodLabel(s: PrintSignature) {
+	if (s.method === 'remote') return 'Remote link';
+	return s.status === 'pending' ? '' : 'In person';
+}
+
 function certificateHtml(input: FormPrintInput, fmt: (iso: string) => string) {
 	const sigs = (input.signatures ?? []).filter((s) => s.status !== 'pending');
 	const pending = (input.signatures ?? []).filter((s) => s.status === 'pending');
@@ -193,7 +199,7 @@ function certificateHtml(input: FormPrintInput, fmt: (iso: string) => string) {
 			s.declineReason ? `<span class="sub">${e(s.declineReason)}</span>` : ''
 		}</td>
 		<td class="nowrap">${s.signedAt ? e(fmt(s.signedAt)) : ''}</td>
-		<td>${e(s.method === 'in_person' ? 'In person' : 'Remote link')}<span class="sub">${e(s.verification)}</span></td>
+		<td>${e(methodLabel(s))}<span class="sub">${e(s.verification)}</span></td>
 		<td class="nowrap">${e(s.ipAddress ?? '')}</td>
 	</tr>`;
 	return `<section class="cert">

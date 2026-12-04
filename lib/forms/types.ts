@@ -268,6 +268,21 @@ export interface FieldChange {
 }
 
 /** Human-readable text for a stored value (used by the diff and print views). */
+const MONTH_NAMES = [
+	'January',
+	'February',
+	'March',
+	'April',
+	'May',
+	'June',
+	'July',
+	'August',
+	'September',
+	'October',
+	'November',
+	'December'
+];
+
 export function displayValue(field: FieldDef, value: FormValue | undefined): string {
 	if (value === undefined || value === '') return '';
 	if (field.kind === 'choice') {
@@ -275,6 +290,16 @@ export function displayValue(field: FieldDef, value: FormValue | undefined): str
 	}
 	if (field.kind === 'rating') {
 		return value === 'yes' ? 'Yes' : value === 'no' ? 'No' : value === 'na' ? 'N/A' : String(value);
+	}
+	// Stored as ISO strings; shown the way the paper forms are filled in. Parsed by
+	// hand rather than through Date so the output never shifts with time zone.
+	if (field.kind === 'month' && typeof value === 'string' && /^\d{4}-\d{2}$/.test(value)) {
+		const [year, month] = value.split('-').map(Number);
+		return `${MONTH_NAMES[month - 1] ?? value} ${year}`;
+	}
+	if (field.kind === 'date' && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+		const [year, month, day] = value.split('-').map(Number);
+		return `${month}/${day}/${year}`;
 	}
 	if (field.kind === 'list') return (value as string[]).join('\n');
 	if (field.kind === 'repeat') {

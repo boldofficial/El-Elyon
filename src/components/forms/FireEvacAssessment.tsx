@@ -3,6 +3,7 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {toast} from 'sonner';
 import {Loader2} from 'lucide-react';
+import BodyPortal from './BodyPortal';
 import FormEditor from './FormEditor';
 import {printForm} from './printForm';
 import {fireEvacFinalizeProblems} from '@/lib/forms/fire-evac-assessment';
@@ -35,17 +36,22 @@ async function errorMessage(res: Response, fallback: string) {
 	return body?.error || fallback;
 }
 
-export default function FireEvacAssessment({
-	id,
-	canEdit,
-	onClose,
-	onChanged
-}: {
+interface FireEvacAssessmentProps {
 	id: string;
 	canEdit: boolean;
 	onClose: () => void;
 	onChanged: () => void;
-}) {
+}
+
+export default function FireEvacAssessment(props: FireEvacAssessmentProps) {
+	return (
+		<BodyPortal>
+			<FireEvacAssessmentScreen {...props} />
+		</BodyPortal>
+	);
+}
+
+function FireEvacAssessmentScreen({id, canEdit, onClose, onChanged}: FireEvacAssessmentProps) {
 	const [row, setRow] = useState<FireEvacFormRow | null>(null);
 	const [error, setError] = useState<string | null>(null);
 

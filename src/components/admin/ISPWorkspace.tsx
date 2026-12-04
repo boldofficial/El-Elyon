@@ -68,8 +68,11 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
     file: null as File | null,
   });
 
-  const fetchAllData = useCallback(async () => {
-    setLoadingData(true);
+  // `silent` refreshes the list behind an open in-app plan. The full-panel
+  // spinner unmounts the panel's children, which would remount the open editor
+  // and throw the user back to the top after every signature.
+  const fetchAllData = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoadingData(true);
     try {
       const [ispFilesRes, userRoleRes] = await Promise.all([
         fetch(`/api/care/isp-files?residentId=${residentId}`),
@@ -644,7 +647,7 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
         )}
       </div>
       {openPlanId && (
-        <IspPlan id={openPlanId} onClose={() => setOpenPlanId(null)} onChanged={() => void fetchAllData()} />
+        <IspPlan id={openPlanId} onClose={() => setOpenPlanId(null)} onChanged={() => void fetchAllData({ silent: true })} />
       )}
     </div>
   );
