@@ -60,30 +60,44 @@ export function summarizeSignatures(
 
 export interface ActivationDecision {
 	canActivate: boolean;
-	/** Shown next to the disabled Activate button, one reason per line. */
+	/** Hard stops, one reason per line. Signatures never produce one (see below). */
 	blockers: string[];
-	/** Shown even when activation is allowed (e.g. "2 signatures still pending"). */
+	/** Signature gaps the supervisor or admin must confirm before activating. */
 	warnings: string[];
+}
+
+const ROLE_LABELS: Record<string, string> = {
+	resident: 'resident',
+	guardian: 'guardian',
+	provider: 'AFH provider',
+	supervisor: 'house supervisor',
+	iris_consultant: 'IRIS consultant',
+	case_manager: 'case manager',
+	other: 'participant'
+};
+
+function who(r: SignatureRecord) {
+	return `${r.signerName || 'Unnamed participant'} (${ROLE_LABELS[r.signerRole] ?? 'participant'})`;
 }
 
 /**
  * May this finalized ISP be activated (made the live plan staff must follow)?
  *
- * Context: DHS 88 wants the plan signed by everyone involved in developing it,
- * and reviewed every 6 months. In practice the guardian or IRIS consultant can
- * take days to sign, while the house needs the new plan in force.
+ * DECIDED 2026-12-03: the supervisor or admin decides, not a rule. Guardians and
+ * IRIS consultants can take days to sign while the house needs the new plan in
+ * force, and a decline may be a reason to revise or a disagreement the team
+ * works through. So signatures never block activation. Every missing or
+ * declined required signature becomes a warning the manager must explicitly
+ * confirm, and the activation is audit-logged with those gaps. Signing stays
+ * open after activation, so late signatures still land on the live plan.
  *
- * TODO(human): implement the rule. Things to decide:
- *  - Must every required signer sign first (summary.executed), or can the plan
- *    go live with signatures pending, as a warning?
- *  - Are some roles non-negotiable before activation (e.g. 'guardian', or the
- *    'provider' / licensee)? Each record has signerRole.
- *  - What happens when someone declines (summary.requiredDeclined)? Block, or
- *    allow with a warning so the supervisor can revise the plan?
- *  - With zero signature requests (summary.requiredCount === 0), is the plan
- *    allowed to go live (wet signatures on the printout instead)?
+ * (Finalized + unaltered content is enforced separately, in
+ * assertFormIspActivatable, and is not a judgment call.)
  */
 export function decideActivation(summary: SignatureSummary): ActivationDecision {
-	void summary;
-	throw new Error('decideActivation is not implemented yet (lib/forms/signatures.ts)');
+	const warnings = [
+		...summary.requiredDeclined.map((r) => `${who(r)} declined to sign`),
+		...summary.requiredPending.map((r) => `${who(r)} has not signed yet`)
+	];
+	return {canActivate: true, blockers: [], warnings};
 }

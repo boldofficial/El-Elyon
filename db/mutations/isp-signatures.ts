@@ -474,7 +474,7 @@ export async function declineRemoteSignature(token: string, sessionSecret: strin
 	if (why.length < 3) throw new FormValidationError('Tell us briefly why you are not signing');
 	const [saved] = await db
 		.update(ispSignatures)
-		.set({status: 'declined', declineReason: why, ipAddress: meta.ip, userAgent: meta.userAgent?.slice(0, 1000) ?? null, otpHash: null, signedAt: null})
+		.set({status: 'declined', declineReason: why, declinedAt: new Date(), ipAddress: meta.ip, userAgent: meta.userAgent?.slice(0, 1000) ?? null, otpHash: null, signedAt: null})
 		.where(and(eq(ispSignatures.id, sig.id), eq(ispSignatures.status, 'pending')))
 		.returning();
 	if (!saved) throw new FormStateError('This request was already completed');

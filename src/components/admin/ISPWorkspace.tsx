@@ -28,6 +28,32 @@ interface ISPFile {
   activatedAt?: number;
   uploadedBy?: string;
   activatedBy?: string;
+  // Finalized in-app plans only.
+  signatureProgress?: {
+    requiredCount: number;
+    requiredSigned: number;
+    declined: number;
+    lastActivityAt: string | null;
+  };
+}
+
+/** "Signatures 2/3 · 1 declined · last Dec 5", or null for uploaded files. */
+function signatureLine(file: ISPFile) {
+  const p = file.signatureProgress;
+  if (!p) return null;
+  const parts = [`Signatures ${p.requiredSigned}/${p.requiredCount}`];
+  if (p.declined) parts.push(`${p.declined} declined`);
+  if (p.lastActivityAt) {
+    parts.push(`last ${new Date(p.lastActivityAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`);
+  }
+  return { text: parts.join(" · "), complete: p.requiredCount > 0 && p.requiredSigned === p.requiredCount, declined: p.declined > 0 };
+}
+
+function SignatureBadge({ file }: { file: ISPFile }) {
+  const line = signatureLine(file);
+  if (!line) return null;
+  const tone = line.declined ? "text-red-700" : line.complete ? "text-green-700" : "text-amber-700";
+  return <span className={`text-xs font-medium ${tone}`}>{line.text}</span>;
 }
 
 interface UserRole {
@@ -532,6 +558,7 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
                             <div className="text-sm text-gray-500 mt-1 flex gap-4">
                                 <span>Effective: {new Date(activeISP.effectiveDate).toLocaleDateString()}</span>
                                 <span>{activeISP.formKey ? 'Filled in app' : `Uploaded: ${new Date(activeISP.uploadedAt ?? activeISP.createdAt).toLocaleDateString()}`}</span>
+                                <SignatureBadge file={activeISP} />
                             </div>
                         </div>
                     </div>
@@ -595,6 +622,7 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
                                                 : 'Draft'}
                                         </span>
                                         {file.formKey && <span className="ml-2 text-xs text-gray-500">in app</span>}
+                                        {file.signatureProgress && <div className="mt-1"><SignatureBadge file={file} /></div>}
                                     </td>
                                     <td className="p-4 align-middle text-gray-500">{new Date(file.uploadedAt ?? file.createdAt).toLocaleDateString()}</td>
                                     <td className="p-4 align-middle text-right">

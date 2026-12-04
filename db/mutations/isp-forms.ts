@@ -59,6 +59,7 @@ export function publicSignature(s: typeof ispSignatures.$inferSelect) {
 		lastSentAt: s.lastSentAt,
 		sentCount: s.sentCount,
 		declineReason: s.declineReason,
+		declinedAt: s.declinedAt,
 		createdAt: s.createdAt,
 		voidedAt: s.voidedAt
 	};
@@ -349,12 +350,84 @@ export async function discardIspDraft(clerkUserId: string, id: string) {
 /**
  * Called by activateISPFile for form-built rows: must be finalized, unaltered,
  * and allowed by decideActivation(). Throws FormStateError with the reasons.
+ *
+ * Signature gaps are the manager's call, but it has to be a deliberate one: if
+ * any required signature is missing or declined, the request must carry
+ * `acknowledgeSignatureGaps`, otherwise it is refused with the list. Returns the
+ * acknowledged gaps so the caller can audit-log them once activation succeeds.
  */
-export async function assertFormIspActivatable(row: typeof ispFiles.$inferSelect) {
-	if (row.formData == null) return;
+export async function assertFormIspActivatable(
+	row: typeof ispFiles.$inferSelect,
+	options: {acknowledgeSignatureGaps?: boolean} = {}
+): Promise<string[]> {
+	if (row.formData == null) return [];
 	if (!row.finalizedAt || !row.contentHash) throw new FormStateError('Finalize this plan before activating it');
 	if (contentIntegrity(row) !== 'ok') throw new FormStateError('This plan was changed after it was finalized and cannot be activated');
 	const {decision} = activationFor(row.contentHash, await listSignatures(row.id), row.formData);
 	if (!decision) throw new FormStateError('Activation rules are not configured yet');
 	if (!decision.canActivate) throw new FormStateError(decision.blockers.join(' ') || 'This plan cannot be activated yet');
+	if (decision.warnings.length > 0 && !options.acknowledgeSignatureGaps) {
+		throw new FormStateError(`Confirm activating with signatures missing: ${decision.warnings.join('; ')}`);
+	}
+	return decision.warnings;
+}
+
+/** Audit trail for a manager activating a plan that is not fully signed. */
+export async function logActivationWithSignatureGaps(
+	clerkUserId: string,
+	row: {id: string; residentId: string},
+	gaps: string[]
+) {
+	if (!gaps.length) return;
+	const resident = await db.query.residents.findFirst({where: eq(residents.id, row.residentId), columns: {location: true}});
+	await logAudit({
+		clerkUserId,
+		event: 'isp_file.activated_with_signature_gaps',
+		details: `Activated ISP ${row.id} with ${gaps.length} signature gap(s): ${gaps.join('; ')}`.slice(0, 2000),
+		deviceId: 'system',
+		location: resident?.location ?? 'unknown'
+	});
+}
+
+export interface SignatureProgress {
+	requiredCount: number;
+	requiredSigned: number;
+	declined: number;
+	/** Latest signature or decline, so a list can show "something changed". */
+	lastActivityAt: Date | null;
+}
+
+/**
+ * Signature counts for finalized in-app ISPs in a list, keyed by ISP id, so the
+ * ISP workspace can show progress (and late signatures or declines) without
+ * opening each plan. Same counting as the plan view, including participants
+ * nobody has asked yet.
+ */
+export async function signatureProgressFor(
+	rows: {id: string; formData: unknown; finalizedAt: Date | null; contentHash: string | null}[]
+): Promise<Record<string, SignatureProgress>> {
+	const sealed = rows.filter((r) => r.formData != null && r.finalizedAt && r.contentHash);
+	if (!sealed.length) return {};
+	const all = await db.query.ispSignatures.findMany({
+		where: inArray(
+			ispSignatures.ispFileId,
+			sealed.map((r) => r.id)
+		)
+	});
+	const out: Record<string, SignatureProgress> = {};
+	for (const row of sealed) {
+		const mine = all.filter((s) => s.ispFileId === row.id);
+		const {summary} = activationFor(row.contentHash, mine, row.formData);
+		const times = mine
+			.flatMap((s) => [s.signedAt, s.declinedAt])
+			.filter((t): t is Date => t instanceof Date)
+			.map((t) => t.getTime());
+		out[row.id] = {
+			requiredCount: summary.requiredCount,
+			requiredSigned: summary.requiredSigned.length,
+			declined: summary.requiredDeclined.length,
+			lastActivityAt: times.length ? new Date(Math.max(...times)) : null
+		};
+	}
+	return out;
 }

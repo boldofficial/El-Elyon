@@ -634,6 +634,7 @@ export const ispSignatures = pgTable(
 		sentCount: integer('sent_count').notNull().default(0),
 		lastSentAt: timestamp('last_sent_at'),
 		declineReason: text('decline_reason'),
+		declinedAt: timestamp('declined_at'),
 		createdBy: varchar('created_by', {length: 255}).notNull(),
 		createdAt: timestamp('created_at').notNull().defaultNow(),
 		voidedAt: timestamp('voided_at'),

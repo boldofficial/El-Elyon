@@ -22,6 +22,7 @@ interface IspFormResponse {
 	formData: FormData;
 	finalizedAt: string | null;
 	finalizedBy: string | null;
+	activatedAt: string | null;
 	contentHash: string | null;
 	integrity: 'ok' | 'altered' | 'unsealed';
 	canManage: boolean;
@@ -150,7 +151,8 @@ function IspPlanScreen({id, onClose, onChanged}: IspPlanProps) {
 			required: s.required,
 			method: s.method,
 			status: s.status,
-			signedAt: s.signedAt,
+			// A decline has no signing time; show when it was declined instead.
+			signedAt: s.status === 'declined' ? s.declinedAt : s.signedAt,
 			signatureImage: s.signatureImage,
 			typedSignature: s.typedSignature,
 			verification: verificationText(s),
@@ -266,6 +268,7 @@ function IspPlanScreen({id, onClose, onChanged}: IspPlanProps) {
 					participants={ispParticipants(row.formData)}
 					signatures={row.signatures}
 					activation={row.activation}
+					activatedAt={row.activatedAt}
 					residentName={row.residentName}
 					onChanged={reload}
 				/>

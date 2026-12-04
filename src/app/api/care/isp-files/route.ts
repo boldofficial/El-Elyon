@@ -14,6 +14,7 @@ import { db } from '@/db/index';
 import { ispFiles } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { formErrorResponse } from '@/lib/forms/errors';
+import { signatureProgressFor } from '@/db/mutations/isp-forms';
 
 export async function GET(req: NextRequest) {
   try {
@@ -28,7 +29,9 @@ export async function GET(req: NextRequest) {
 
     // Allow listing all files if residentId is not provided (handled by listISPFiles authorization)
     const ispFiles = await listISPFiles(userId, residentId || undefined);
-    return NextResponse.json(ispFiles);
+    // In-app plans carry signature progress so the list shows new signatures and declines.
+    const progress = await signatureProgressFor(ispFiles);
+    return NextResponse.json(ispFiles.map((f) => (progress[f.id] ? { ...f, signatureProgress: progress[f.id] } : f)));
   } catch (error) {
     return internalServerError(error, 'ListISPFiles');
   }
@@ -98,7 +101,7 @@ export async function PUT(req: NextRequest) {
     }
     const userRole = await requireAdminOrSupervisorAccess(userId); // Only supervisors/admins can activate ISP files
 
-    const { ispFileId } = await req.json();
+    const { ispFileId, acknowledgeSignatureGaps } = await req.json();
 
     if (!ispFileId) {
       return NextResponse.json({ error: 'ISP File ID is required' }, { status: 400 });
@@ -126,7 +129,10 @@ export async function PUT(req: NextRequest) {
       ? `${clerkUser.firstName} ${clerkUser.lastName}` 
       : clerkUser.username || 'Unknown User';
 
-    const activatedISP = await activateISPFile(ispFileId, activatedBy);
+    const activatedISP = await activateISPFile(ispFileId, activatedBy, {
+      acknowledgeSignatureGaps: acknowledgeSignatureGaps === true,
+      auditClerkUserId: userId,
+    });
     return NextResponse.json(activatedISP);
   } catch (error) {
     // Maps "not finalized / signatures pending" (409) and access errors.

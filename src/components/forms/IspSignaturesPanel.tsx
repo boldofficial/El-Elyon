@@ -23,6 +23,7 @@ export interface PublicSignature {
 	tokenExpiresAt: string | null;
 	lastSentAt: string | null;
 	declineReason: string | null;
+	declinedAt: string | null;
 }
 
 export interface ActivationInfo {
@@ -46,20 +47,32 @@ async function errorMessage(res: Response, fallback: string) {
 	return body?.error || fallback;
 }
 
-function statusFor(sig: PublicSignature | undefined) {
+/** True when the event happened after the plan went live, so managers can spot late changes. */
+function afterActivation(at: string | null, activatedAt: string | null) {
+	return !!at && !!activatedAt && new Date(at).getTime() > new Date(activatedAt).getTime();
+}
+
+function statusFor(sig: PublicSignature | undefined, activatedAt: string | null) {
 	if (!sig) return {icon: <Clock className="h-4 w-4 text-gray-400" />, text: 'Not requested yet', tone: 'text-gray-600'};
 	if (sig.status === 'signed') {
+		const late = afterActivation(sig.signedAt, activatedAt) ? ' · after the plan went live' : '';
 		return {
 			icon: <CheckCircle2 className="h-4 w-4 text-green-600" />,
 			text:
 				sig.method === 'in_person'
-					? `Signed in person ${fmt(sig.signedAt)}${sig.facilitatedByName ? ` · with ${sig.facilitatedByName}` : ''}`
-					: `Signed by email link ${fmt(sig.signedAt)}`,
+					? `Signed in person ${fmt(sig.signedAt)}${sig.facilitatedByName ? ` · with ${sig.facilitatedByName}` : ''}${late}`
+					: `Signed by email link ${fmt(sig.signedAt)}${late}`,
 			tone: 'text-green-800'
 		};
 	}
 	if (sig.status === 'declined') {
-		return {icon: <XCircle className="h-4 w-4 text-red-600" />, text: `Declined${sig.declineReason ? `: “${sig.declineReason}”` : ''}`, tone: 'text-red-800'};
+		const when = sig.declinedAt ? ` ${fmt(sig.declinedAt)}` : '';
+		const late = afterActivation(sig.declinedAt, activatedAt) ? ' · after the plan went live' : '';
+		return {
+			icon: <XCircle className="h-4 w-4 text-red-600" />,
+			text: `Declined${when}${late}${sig.declineReason ? `: “${sig.declineReason}”` : ''}`,
+			tone: 'text-red-800'
+		};
 	}
 	if (sig.method === 'remote' && sig.tokenExpiresAt) {
 		const expired = new Date(sig.tokenExpiresAt).getTime() < Date.now();
@@ -80,11 +93,13 @@ export default function IspSignaturesPanel({
 	participants,
 	signatures,
 	activation,
+	activatedAt,
 	residentName,
 	onChanged
 }: {
 	ispFileId: string;
 	status: string;
+	activatedAt: string | null;
 	participants: IspParticipant[];
 	signatures: PublicSignature[];
 	activation: ActivationInfo | null;
@@ -138,13 +153,19 @@ export default function IspSignaturesPanel({
 	};
 
 	const activate = async () => {
-		if (!window.confirm('Make this the active plan? The current plan will be archived and staff will be asked to read and acknowledge this one.')) return;
+		const gaps = activation?.warnings ?? [];
+		const message = gaps.length
+			? `Activate this plan with signatures missing?\n\n${gaps.map((g) => `• ${g}`).join('\n')}\n\n` +
+				'This is your decision and it will be recorded under your name. They can still sign after the plan is live, and new signatures or declines will show here.\n\n' +
+				'The current plan will be archived and staff will be asked to read and acknowledge this one.'
+			: 'Make this the active plan? The current plan will be archived and staff will be asked to read and acknowledge this one.';
+		if (!window.confirm(message)) return;
 		setBusy('activate');
 		try {
 			const res = await fetch('/api/care/isp-files', {
 				method: 'PUT',
 				headers: {'Content-Type': 'application/json'},
-				body: JSON.stringify({ispFileId})
+				body: JSON.stringify({ispFileId, acknowledgeSignatureGaps: gaps.length > 0})
 			});
 			if (!res.ok) throw new Error(await errorMessage(res, 'Could not activate'));
 			toast.success('Plan activated');
@@ -184,7 +205,7 @@ export default function IspSignaturesPanel({
 			<ul className="mt-4 divide-y divide-gray-100 rounded-lg border border-gray-200">
 				{participants.map((p) => {
 					const sig = live(p.index);
-					const st = statusFor(sig);
+					const st = statusFor(sig, activatedAt);
 					const canAct = !isArchived && sig?.status !== 'signed';
 					return (
 						<li key={p.index} className="p-3">
@@ -273,9 +294,21 @@ export default function IspSignaturesPanel({
 			{/* Activation */}
 			<div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
 				{isActive ? (
-					<p className="flex items-center gap-2 text-sm font-medium text-green-800">
-						<CheckCircle2 className="h-4 w-4" /> This is the active plan.
-					</p>
+					<div className="text-sm">
+						<p className="flex items-center gap-2 font-medium text-green-800">
+							<CheckCircle2 className="h-4 w-4" /> This is the active plan{activatedAt ? ` (since ${fmt(activatedAt)})` : ''}.
+						</p>
+						{activation && activation.warnings.length > 0 && (
+							<>
+								<p className="mt-2 text-gray-700">Still outstanding. They can sign or decline at any time, and the change will show above:</p>
+								<ul className="mt-1 list-disc space-y-0.5 pl-5 text-amber-800">
+									{activation.warnings.map((w) => (
+										<li key={w}>{w}</li>
+									))}
+								</ul>
+							</>
+						)}
+					</div>
 				) : isArchived ? (
 					<p className="text-sm text-gray-600">This plan was replaced by a newer version.</p>
 				) : activation === null ? (
@@ -293,16 +326,21 @@ export default function IspSignaturesPanel({
 								</ul>
 							)}
 							{activation.warnings.length > 0 && (
-								<ul className="mt-1 list-disc space-y-0.5 pl-5 text-amber-800">
-									{activation.warnings.map((w) => (
-										<li key={w}>{w}</li>
-									))}
-								</ul>
+								<>
+									<p className="font-medium text-gray-900">Not every required participant has signed. Activating now is your call:</p>
+									<ul className="mt-1 list-disc space-y-0.5 pl-5 text-amber-800">
+										{activation.warnings.map((w) => (
+											<li key={w}>{w}</li>
+										))}
+									</ul>
+									<p className="mt-1 text-gray-600">They can still sign after the plan goes live.</p>
+								</>
 							)}
-							{activation.canActivate && activation.warnings.length === 0 && <p className="text-gray-700">Ready to activate.</p>}
+							{activation.canActivate && activation.warnings.length === 0 && <p className="text-gray-700">Everyone required has signed. Ready to activate.</p>}
 						</div>
 						<button type="button" className={btnPrimary} disabled={!activation.canActivate || busy === 'activate'} onClick={() => void activate()}>
-							{busy === 'activate' ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Activate plan
+							{busy === 'activate' ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{' '}
+							{activation.warnings.length > 0 ? 'Activate anyway' : 'Activate plan'}
 						</button>
 					</div>
 				)}

@@ -5,7 +5,7 @@ import {computeContentHash, contentIntegrity} from './hash';
 import {fireEvacAssessmentDef, fireEvacFinalizeProblems} from './fire-evac-assessment';
 import {ispCopyForNewVersion, ispDaneAfhDef, ispFinalizeProblems, ispParticipants} from './isp-dane-afh';
 import {getFormDef, CURRENT_FIRE_EVAC_FORM, CURRENT_ISP_FORM} from './registry';
-import {summarizeSignatures, type SignatureRecord} from './signatures';
+import {decideActivation, summarizeSignatures, type SignatureRecord} from './signatures';
 import {FormValidationError, diffFormData, displayValue, normalizeFormData, sectionProgress, type FormData} from './types';
 
 // All names below are invented. Never use real resident data in tests.
@@ -221,4 +221,21 @@ test('displayValue formats months and dates without time zone drift', () => {
 	assert.equal(displayValue(month, '2027-01'), 'January 2027');
 	assert.equal(displayValue(date, '2026-12-03'), '12/3/2026');
 	assert.equal(displayValue(date, ''), '');
+});
+
+test('decideActivation leaves signature gaps to the manager but lists every one', () => {
+	const gaps = decideActivation(
+		summarizeSignatures('h1', [
+			sig({status: 'signed', signerName: 'Test Resident', signerRole: 'resident', signedAt: '2026-12-01'}),
+			sig({status: 'pending', signerName: 'Test Guardian', signerRole: 'guardian'}),
+			sig({status: 'declined', signerName: 'Test Consultant', signerRole: 'iris_consultant'}),
+			sig({status: 'pending', signerName: 'Optional Person', signerRole: 'other', required: false})
+		])
+	);
+	assert.equal(gaps.canActivate, true, 'signatures never block: the supervisor or admin decides');
+	assert.deepEqual(gaps.blockers, []);
+	assert.deepEqual(gaps.warnings, ['Test Consultant (IRIS consultant) declined to sign', 'Test Guardian (guardian) has not signed yet']);
+
+	const done = decideActivation(summarizeSignatures('h1', [sig({status: 'signed', signerRole: 'resident', signedAt: '2026-12-01'})]));
+	assert.deepEqual(done, {canActivate: true, blockers: [], warnings: []});
 });
