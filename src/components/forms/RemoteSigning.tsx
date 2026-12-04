@@ -215,7 +215,7 @@ export default function RemoteSigning({token}: {token: string}) {
 			break;
 		case 'declined':
 		case 'declined_now':
-			body = <Message icon={<CheckCircle2 className="h-10 w-10 text-gray-500" />} title="Your answer has been recorded" body="The house supervisor has been told you did not sign, and why. They will be in touch." />;
+			body = <Message icon={<CheckCircle2 className="h-10 w-10 text-gray-500" />} title="Your answer has been recorded" body="The house supervisor will see that you did not sign, along with your note, on the plan." />;
 			break;
 		case 'needs_code':
 			body = (

@@ -675,7 +675,15 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
         )}
       </div>
       {openPlanId && (
-        <IspPlan id={openPlanId} onClose={() => setOpenPlanId(null)} onChanged={() => void fetchAllData({ silent: true })} />
+        <IspPlan
+          id={openPlanId}
+          onClose={() => {
+            setOpenPlanId(null);
+            // Remote signers can sign or decline while the plan is open; re-read so the badge is current.
+            void fetchAllData({ silent: true });
+          }}
+          onChanged={() => void fetchAllData({ silent: true })}
+        />
       )}
     </div>
   );
