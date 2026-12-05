@@ -1,15 +1,20 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { FileText, Upload, Download, Check, Trash2, X, AlertCircle } from "lucide-react";
+import { FileText, Upload, Download, Check, Trash2, X, AlertCircle, ClipboardList, Eye, PencilLine } from "lucide-react";
+import IspPlan from "../forms/IspPlan";
 
 // Define interfaces for data structures
 interface ISPFile {
   id: string; 
   residentId: string;
-  fileStorageId: string;
-  fileName: string;
-  fileSize: number;
-  contentType: string;
+  // Null for plans filled in the app (formKey set instead).
+  fileStorageId: string | null;
+  fileName: string | null;
+  fileSize: number | null;
+  contentType: string | null;
+  formKey?: string | null;
+  finalizedAt?: string | null;
+  uploadedAt?: string;
   mobilityNeeds?: string;
   assistanceRequired?: string;
   medicalEquipment?: string;
@@ -23,6 +28,32 @@ interface ISPFile {
   activatedAt?: number;
   uploadedBy?: string;
   activatedBy?: string;
+  // Finalized in-app plans only.
+  signatureProgress?: {
+    requiredCount: number;
+    requiredSigned: number;
+    declined: number;
+    lastActivityAt: string | null;
+  };
+}
+
+/** "Signatures 2/3 · 1 declined · last Dec 5", or null for uploaded files. */
+function signatureLine(file: ISPFile) {
+  const p = file.signatureProgress;
+  if (!p) return null;
+  const parts = [`Signatures ${p.requiredSigned}/${p.requiredCount}`];
+  if (p.declined) parts.push(`${p.declined} declined`);
+  if (p.lastActivityAt) {
+    parts.push(`last ${new Date(p.lastActivityAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`);
+  }
+  return { text: parts.join(" · "), complete: p.requiredCount > 0 && p.requiredSigned === p.requiredCount, declined: p.declined > 0 };
+}
+
+function SignatureBadge({ file }: { file: ISPFile }) {
+  const line = signatureLine(file);
+  if (!line) return null;
+  const tone = line.declined ? "text-red-700" : line.complete ? "text-green-700" : "text-amber-700";
+  return <span className={`text-xs font-medium ${tone}`}>{line.text}</span>;
 }
 
 interface UserRole {
@@ -44,6 +75,8 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
   const [ispFiles, setIspFiles] = useState<ISPFile[]>([]);
   const [userRole, setUserRole] = useState<UserRole | null>(null);
   const [loadingData, setLoadingData] = useState(true);
+  const [openPlanId, setOpenPlanId] = useState<string | null>(null);
+  const [startingPlan, setStartingPlan] = useState(false);
   
   // Use a separate form state for editing to avoid conflicts
   const [editForm, setEditForm] = useState({
@@ -61,8 +94,11 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
     file: null as File | null,
   });
 
-  const fetchAllData = useCallback(async () => {
-    setLoadingData(true);
+  // `silent` refreshes the list behind an open in-app plan. The full-panel
+  // spinner unmounts the panel's children, which would remount the open editor
+  // and throw the user back to the top after every signature.
+  const fetchAllData = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoadingData(true);
     try {
       const [ispFilesRes, userRoleRes] = await Promise.all([
         fetch(`/api/care/isp-files?residentId=${residentId}`),
@@ -74,9 +110,9 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
       const ispFilesData: ISPFile[] = await ispFilesRes.json();
       const userRoleData: UserRole = await userRoleRes.json();
 
-      // Sort by creation date descending
-      const sortedFiles = ispFilesData.sort((a, b) => 
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      // Newest first (isp_files has uploadedAt, not createdAt).
+      const sortedFiles = ispFilesData.sort((a, b) =>
+        new Date(b.uploadedAt ?? b.createdAt).getTime() - new Date(a.uploadedAt ?? a.createdAt).getTime()
       );
 
       setIspFiles(sortedFiles);
@@ -228,8 +264,45 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
     }
   };
 
-  const handleDownload = (fileStorageId: string) => {
+  const handleDownload = (fileStorageId: string | null) => {
+    if (!fileStorageId) return;
     window.open(`/api/uploads?fileId=${fileStorageId}`, '_blank');
+  };
+
+  // Fill the Dane County ISP in the app. When an earlier in-app plan exists,
+  // offer to start the review from it (plan dates cleared).
+  const startPlan = async () => {
+    setStartingPlan(true);
+    try {
+      const prefillRes = await fetch(`/api/care/isp-forms?residentId=${residentId}`);
+      if (!prefillRes.ok) throw new Error((await prefillRes.json().catch(() => null))?.error || 'Could not prepare the plan');
+      const prefill = await prefillRes.json();
+      let formData = prefill.blank;
+      if (
+        prefill.fromCurrent &&
+        window.confirm(`Start from "${prefill.fromCurrent.sourceLabel}"? Everything is copied except the plan dates, and you will see what changed.\n\nChoose Cancel for a blank plan.`)
+      ) {
+        formData = prefill.fromCurrent.data;
+      }
+      const res = await fetch('/api/care/isp-forms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ residentId, formData }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Could not start the plan');
+      const { id } = await res.json();
+      await fetchAllData();
+      setOpenPlanId(id);
+    } catch (error: any) {
+      toast.error(error.message || 'Could not start the plan');
+    } finally {
+      setStartingPlan(false);
+    }
+  };
+
+  const openFile = (file: ISPFile) => {
+    if (file.formKey) setOpenPlanId(file.id);
+    else handleDownload(file.fileStorageId);
   };
 
   const handleActivate = async (ispFileId: string) => {
@@ -315,10 +388,16 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
           <p className="text-sm text-gray-500 mt-1.5">Manage Individual Service Plans for {residentName}</p>
         </div>
         <div className="flex items-center gap-2">
+            {canEdit && !showUploadForm && !editingISP && (
+                <button onClick={() => void startPlan()} disabled={startingPlan} className={btnPrimary}>
+                    <ClipboardList className="mr-2 h-4 w-4" />
+                    {startingPlan ? 'Starting…' : 'Fill ISP in app'}
+                </button>
+            )}
             {!showUploadForm && !editingISP && (
                 <button
                     onClick={() => setShowUploadForm(true)}
-                    className={btnPrimary}
+                    className={canEdit ? btnSecondary : btnPrimary}
                 >
                     <Upload className="mr-2 h-4 w-4" />
                     Upload New ISP
@@ -478,14 +557,15 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
                             </div>
                             <div className="text-sm text-gray-500 mt-1 flex gap-4">
                                 <span>Effective: {new Date(activeISP.effectiveDate).toLocaleDateString()}</span>
-                                <span>Uploaded: {new Date(activeISP.createdAt).toLocaleDateString()}</span>
+                                <span>{activeISP.formKey ? 'Filled in app' : `Uploaded: ${new Date(activeISP.uploadedAt ?? activeISP.createdAt).toLocaleDateString()}`}</span>
+                                <SignatureBadge file={activeISP} />
                             </div>
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
-                        <button onClick={() => handleDownload(activeISP.fileStorageId)} className={btnSecondary}>
-                            <Download className="mr-2 h-4 w-4" />
-                            Download
+                        <button onClick={() => openFile(activeISP)} className={btnSecondary}>
+                            {activeISP.formKey ? <Eye className="mr-2 h-4 w-4" /> : <Download className="mr-2 h-4 w-4" />}
+                            {activeISP.formKey ? 'View' : 'Download'}
                         </button>
                         {canEdit && (
                             <button onClick={() => startEditing(activeISP)} className={btnSecondary} title="Edit Details">
@@ -535,20 +615,27 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
                                         <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${
                                             file.status === 'draft' ? 'bg-yellow-50 text-yellow-800 ring-yellow-600/20' : 'bg-gray-50 text-gray-600 ring-gray-500/10'
                                         }`}>
-                                            {file.status === 'draft' ? 'Draft' : 'Archived'}
+                                            {file.status !== 'draft'
+                                              ? 'Archived'
+                                              : file.formKey && file.finalizedAt
+                                                ? 'Signing'
+                                                : 'Draft'}
                                         </span>
+                                        {file.formKey && <span className="ml-2 text-xs text-gray-500">in app</span>}
+                                        {file.signatureProgress && <div className="mt-1"><SignatureBadge file={file} /></div>}
                                     </td>
-                                    <td className="p-4 align-middle text-gray-500">{new Date(file.createdAt).toLocaleDateString()}</td>
+                                    <td className="p-4 align-middle text-gray-500">{new Date(file.uploadedAt ?? file.createdAt).toLocaleDateString()}</td>
                                     <td className="p-4 align-middle text-right">
                                         <div className="flex justify-end gap-2">
                                             <button 
-                                                onClick={() => handleDownload(file.fileStorageId)}
+                                                onClick={() => openFile(file)}
                                                 className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-900 hover:bg-gray-100"
-                                                title="Download"
+                                                title={file.formKey ? (file.finalizedAt || !canEdit ? 'View / sign' : 'Continue editing') : 'Download'}
+                                                aria-label={file.formKey ? `Open ${file.versionLabel}` : `Download ${file.versionLabel}`}
                                             >
-                                                <Download className="h-4 w-4" />
+                                                {file.formKey ? (file.finalizedAt || !canEdit ? <Eye className="h-4 w-4" /> : <PencilLine className="h-4 w-4" />) : <Download className="h-4 w-4" />}
                                             </button>
-                                            {canEdit && (
+                                            {canEdit && !file.formKey && (
                                                 <button 
                                                     onClick={() => startEditing(file)}
                                                     className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-900 hover:bg-gray-100"
@@ -557,7 +644,7 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
                                                     <FileText className="h-4 w-4" />
                                                 </button>
                                             )}
-                                            {canActivate && file.status === 'draft' && (
+                                            {canActivate && file.status === 'draft' && !file.formKey && (
                                                 <button 
                                                     onClick={() => void handleActivate(file.id)}
                                                     className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-green-200 bg-green-50 text-green-700 hover:bg-green-100"
@@ -587,6 +674,17 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
             </div>
         )}
       </div>
+      {openPlanId && (
+        <IspPlan
+          id={openPlanId}
+          onClose={() => {
+            setOpenPlanId(null);
+            // Remote signers can sign or decline while the plan is open; re-read so the badge is current.
+            void fetchAllData({ silent: true });
+          }}
+          onChanged={() => void fetchAllData({ silent: true })}
+        />
+      )}
     </div>
   );
 }

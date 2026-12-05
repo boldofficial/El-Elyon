@@ -1,6 +1,6 @@
 import { db } from '../index';
 import { fireEvac, residents } from '../schema';
-import { eq, desc } from 'drizzle-orm';
+import { and, eq, desc, max, sql } from 'drizzle-orm';
 import { requireCareAccess, requireSupervisorAccess, logAudit } from '@/lib/db-helpers';
 
 // Mutation: List Fire Evac Plans for a resident
@@ -22,9 +22,14 @@ export async function listFireEvacPlans(clerkUserId: string, residentId: string)
     throw new Error('Access denied to view Fire Evac plans for this resident');
   }
 
+  // Drafts (in-app assessments not yet finalized) are only for the people
+  // preparing them. Drafts have no version, so they sort first.
+  const canSeeDrafts = userRole.role === 'admin' || userRole.role === 'supervisor';
   const plans = await db.query.fireEvac.findMany({
-    where: eq(fireEvac.residentId, residentId),
-    orderBy: [desc(fireEvac.version)],
+    where: canSeeDrafts
+      ? eq(fireEvac.residentId, residentId)
+      : and(eq(fireEvac.residentId, residentId), eq(fireEvac.status, 'final')),
+    orderBy: [sql`${fireEvac.version} desc nulls first`, desc(fireEvac.createdAt)],
   });
 
   return plans;
@@ -67,14 +72,7 @@ export async function createFireEvacPlan(args: {
   
   if (!resident) throw new Error('Resident not found');
 
-  // Determine next version number
-  const existingPlans = await db.query.fireEvac.findMany({
-    where: eq(fireEvac.residentId, residentId),
-    orderBy: [desc(fireEvac.version)],
-    limit: 1,
-  });
-  
-  const nextVersion = existingPlans.length > 0 ? existingPlans[0].version + 1 : 1;
+  const nextVersion = await nextFireEvacVersion(residentId);
 
   const [newPlan] = await db.insert(fireEvac).values({
     residentId,
@@ -106,4 +104,16 @@ export async function createFireEvacPlan(args: {
   });
 
   return newPlan;
+}
+
+/**
+ * Next version number for a resident's evac assessments. Drafts have no
+ * version (it is assigned when they become final), so take the max.
+ */
+export async function nextFireEvacVersion(residentId: string): Promise<number> {
+  const [row] = await db
+    .select({ top: max(fireEvac.version) })
+    .from(fireEvac)
+    .where(eq(fireEvac.residentId, residentId));
+  return (row?.top ?? 0) + 1;
 }

@@ -5,7 +5,6 @@ import {
 	residentLogs,
 	incidentReports,
 	ispFiles,
-	fireEvac,
 	fireDrills,
 	smokeDetectorChecks,
 	locations,
@@ -20,6 +19,7 @@ import {hashOtp} from '@/lib/inspector-auth';
 import {listLocationAliases} from './life-safety';
 import {INSPECTOR_RECENT_LOG_LIMIT} from '@/lib/care-log-report';
 import {groupFireDrillJoinRows} from './fire-drill-aggregate';
+import {findLatestFinalFireEvac} from './fire-evac';
 import {
 	projectInspectorLifeSafetyData,
 	InspectorLifeSafetyScopeError,
@@ -94,26 +94,28 @@ export async function getInspectorLocationData(location: string) {
 				fileStorageId: f.fileStorageId,
 				fileName: f.fileName,
 				status: f.status,
+				// In-app plans have no file; the inspector opens /api/inspector/forms.
+				hasForm: f.formData != null && f.finalizedAt != null,
 		  }))
 		: [];
 
 	// Latest fire-evac plan per resident at the location.
 	const fireEvacPlans = [];
 	for (const resident of locationResidents) {
-		const plans = await db.query.fireEvac.findMany({
-			where: eq(fireEvac.residentId, resident.id),
-			orderBy: [desc(fireEvac.createdAt)],
-			limit: 1,
-		});
-		if (plans[0]) {
+		const plan = await findLatestFinalFireEvac(resident.id);
+		if (plan) {
 			fireEvacPlans.push({
-				id: plans[0].id,
+				id: plan.id,
 				residentId: resident.id,
 				residentName: resident.name,
-				version: plans[0].version,
-				createdAt: plans[0].createdAt,
-				fileStorageId: plans[0].fileStorageId,
-				fileName: plans[0].fileName,
+				version: plan.version,
+				createdAt: plan.createdAt,
+				completedAt: plan.completedAt,
+				fileStorageId: plan.fileStorageId,
+				fileName: plan.fileName,
+				// Form-built assessments have no file; the inspector opens the
+				// read-only form view instead (/api/inspector/forms).
+				hasForm: plan.formData != null,
 			});
 		}
 	}

@@ -31,9 +31,11 @@ export interface PendingISPFileAck {
     location: string | null;
     versionLabel: string;
     effectiveDate: Date;
-    fileName: string;
-    fileStorageId: string;
-    contentType: string;
+    // Null for plans filled in the app; those open in the form viewer.
+    fileName: string | null;
+    fileStorageId: string | null;
+    contentType: string | null;
+    hasForm: boolean;
 }
 
 // Active ISP files the given user still needs to acknowledge, scoped to the
@@ -93,5 +95,6 @@ export async function getPendingISPFileAcknowledgments(
             fileName: f.fileName,
             fileStorageId: f.fileStorageId,
             contentType: f.contentType,
+            hasForm: f.formData != null,
         }));
 }

@@ -5,7 +5,6 @@ import {db} from '@/db/index';
 import {
 	residents,
 	ispFiles,
-	fireEvac,
 	complianceAlerts,
 	locations,
 	smokeDetectorChecks,
@@ -24,6 +23,8 @@ import {
 	type DetectorKind,
 } from '@/lib/life-safety-reporting';
 import {activeResidentsOnly} from '@/lib/resident-status-sql';
+import {findLatestFinalFireEvac} from '@/db/queries/fire-evac';
+import {admissionFireEvacDueDate, fireEvacDueDate} from '@/lib/fire-evac-status';
 
 /**
  * CRON JOB: Generates (and clears) compliance reminders.
@@ -32,7 +33,10 @@ import {activeResidentsOnly} from '@/lib/resident-status-sql';
  *
  * Reminders covered:
  *   - ISP:             due = effectiveDate + 6 months; alert within 30 days   (supervisors + admins)
- *   - Fire evac:       due = createdAt + 12 months;   alert within 30 days   (supervisors + admins)
+ *   - Fire evac:       due = date completed (or upload) + 12 months; alert within 30 days (supervisors + admins)
+ *                      Only final assessments count; drafts are ignored.
+ *                      A resident with none owes one within 3 days of
+ *                      admission (DHS 83.35(5)); alerted from placement day.
  *   - Smoke & CO:      due = last check + 1 month;    alert within 7 days    (all users)
  *                      (per detector, from the v2 inspection sheet or the
  *                      legacy combined sheet, whichever is newer; clears
@@ -58,7 +62,7 @@ import {activeResidentsOnly} from '@/lib/resident-status-sql';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ISP_PERIOD = 6 * 30 * DAY;
-const FIRE_EVAC_PERIOD = 365 * DAY;
+// Fire evac cadence lives in lib/fire-evac-status (FIRE_EVAC_PERIOD_MS).
 const FIRE_DRILL_PERIOD = 182 * DAY; // ~6 months
 const DEADLINE_LEAD = 30 * DAY; // ISP / fire-evac: 1 month before
 const SAFETY_LEAD = 7 * DAY; // fire drill: 1 week before
@@ -262,18 +266,37 @@ export async function GET(req: NextRequest) {
 				: true
 		);
 
-		// ---------- Fire evac (createdAt + 12 months) ----------
+		// ---------- Fire evac (date completed + 12 months; admission + 3 days) ----------
 		const fireEvacDueResidentIds = new Set<string>();
 		for (const resident of allResidents) {
-			const plans = await db.query.fireEvac.findMany({
-				where: eq(fireEvac.residentId, resident.id),
-				orderBy: [desc(fireEvac.createdAt)],
-				limit: 1,
-			});
-			const latest = plans[0];
-			if (!latest) continue;
+			const latest = await findLatestFinalFireEvac(resident.id);
 
-			const dueDate = (latest.createdAt?.getTime() || now) + FIRE_EVAC_PERIOD;
+			if (!latest) {
+				// No final assessment at all: owed within 3 days of admission.
+				const admissionDue = admissionFireEvacDueDate(resident);
+				if (!admissionDue) continue;
+				const due = admissionDue.getTime();
+				fireEvacDueResidentIds.add(resident.id);
+				const res = await ensureAlert(
+					(a) =>
+						a.type === 'fire_evac' &&
+						a.metadata?.residentId === resident.id,
+					{
+						type: 'fire_evac',
+						title: 'Evacuation Assessment Needed',
+						description: `${resident.name} has no completed evacuation assessment. It is required within 3 days of admission (due ${new Date(
+							due
+						).toLocaleDateString()}).`,
+						location: resident.location,
+						severity: due < now ? 'high' : 'medium',
+						metadata: {residentId: resident.id, reason: 'admission'},
+					}
+				);
+				if (res === 'created') generated.fireEvac++;
+				continue;
+			}
+
+			const dueDate = fireEvacDueDate(latest)?.getTime() ?? now;
 			if (dueDate - now > DEADLINE_LEAD) continue;
 
 			fireEvacDueResidentIds.add(resident.id);

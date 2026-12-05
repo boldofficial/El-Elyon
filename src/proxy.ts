@@ -41,6 +41,10 @@ const isApiRoute = createRouteMatcher(['/api/(.*)']);
 //   - /api/internal/*         INTERNAL_API_KEY header (server-to-server)
 //   - /api/auth/webhook       Svix signature (Clerk webhook)
 //   - guardian checklist      signed guardian link token, no Clerk account
+//   - /api/sign/*             ISP remote signing: 256-bit link token + emailed
+//                             one-time code + httpOnly session cookie
+//                             (db/mutations/isp-signatures.ts). Signers are
+//                             guardians/consultants with no Clerk account.
 //   - /api/kiosk/complete-pairing  device pairing happens before any sign-in
 //   - /api/health             health check
 //   - /api/admin/has-admin    first-run bootstrap, must work before any admin
@@ -52,6 +56,7 @@ const isPublicApiRoute = createRouteMatcher([
 	'/api/auth/webhook',
 	'/api/guardian-checklists/by-token',
 	'/api/guardian-checklists/submit',
+	'/api/sign/(.*)',
 	'/api/kiosk/complete-pairing',
 	'/api/health',
 	'/api/admin/has-admin',

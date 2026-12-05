@@ -3,7 +3,7 @@ import { AccessDeniedError, logAudit, requireCareAccess, residentInScope } from 
 import { db } from '../../../../../db';
 import { residentDocuments, residents, ispFiles, fireEvac } from '../../../../../db/schema';
 import { auth, currentUser } from '@clerk/nextjs/server';
-import { eq, desc, and, inArray, sql, SQL } from 'drizzle-orm';
+import { eq, desc, and, or, inArray, isNull, isNotNull, sql, SQL } from 'drizzle-orm';
 import { searchCondition, offsetSlice } from '@/db/query-helpers';
 
 // /api/uploads keys every object as `${fileType}/...`, and the resident
@@ -76,6 +76,7 @@ export async function GET(req: NextRequest) {
         uploadedBy: residentDocuments.uploadedBy,
         description: residentDocuments.description,
         source: sql<'generic' | 'isp' | 'fire_evac'>`'generic'`,
+        hasForm: sql<boolean>`false`,
       })
       .from(residentDocuments)
       .leftJoin(residents, eq(residentDocuments.residentId, residents.id));
@@ -95,6 +96,8 @@ export async function GET(req: NextRequest) {
         uploadedBy: ispFiles.uploadedBy,
         description: ispFiles.notes,
         source: sql<'generic' | 'isp' | 'fire_evac'>`'isp'`,
+        // Plans filled in the app have no file; viewers open the form view.
+        hasForm: sql<boolean>`${ispFiles.formData} is not null`,
       })
       .from(ispFiles)
       .leftJoin(residents, eq(ispFiles.residentId, residents.id));
@@ -106,7 +109,7 @@ export async function GET(req: NextRequest) {
             residentId: fireEvac.residentId,
             residentName: residents.name,
             // Map version to title essentially
-            title: sql<string>`'Fire Evac Plan (v' || ${fireEvac.version} || ')'`, 
+            title: sql<string>`case when ${fireEvac.formData} is not null then 'Evacuation Assessment (v' else 'Fire Evac Plan (v' end || ${fireEvac.version} || ')'`,
             type: sql<string>`'Fire Evac'`, 
             fileName: fireEvac.fileName,
             fileSize: fireEvac.fileSize,
@@ -115,6 +118,7 @@ export async function GET(req: NextRequest) {
             uploadedBy: fireEvac.createdBy,
             description: fireEvac.notes,
             source: sql<'generic' | 'isp' | 'fire_evac'>`'fire_evac'`,
+            hasForm: sql<boolean>`${fireEvac.formData} is not null`,
         })
         .from(fireEvac)
         .leftJoin(residents, eq(fireEvac.residentId, residents.id));
@@ -123,6 +127,11 @@ export async function GET(req: NextRequest) {
     const docsConditions: SQL[] = [];
     const ispConditions: SQL[] = [];
     const fireEvacConditions: SQL[] = [];
+
+    // Drafts of in-app forms are work in progress: never listed here. Uploaded
+    // ISP drafts keep their existing behavior. Evac drafts are never shown.
+    ispConditions.push(or(isNull(ispFiles.formData), isNotNull(ispFiles.finalizedAt))!);
+    fireEvacConditions.push(eq(fireEvac.status, 'final'));
 
     // Non-admins are scoped to their assigned locations regardless of whether
     // residentId is present -- otherwise a caller could pass another facility's

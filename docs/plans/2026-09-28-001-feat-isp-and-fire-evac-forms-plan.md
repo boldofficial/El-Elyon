@@ -17,7 +17,7 @@ A form-built version is stored as structured answers on the existing `isp_files`
 
 ## Locked decisions (2026-09-28)
 
-1. **Signatures:** typed name + date in-app for preparer/evaluators; guardian/provider sign the printed copy. No e-signature service.
+1. ~~**Signatures:** typed name + date in-app; guardian/provider wet-sign the printed copy.~~ **Superseded 2026-12-01:** ISPs are signed **natively in-app** (no vendor). See *Native signing* below and `docs/research/2026-12-01-isp-editor-and-esignature-options.md`. Wet signing on the print view stays as the fallback. Fire Evac keeps typed evaluator names (internal only).
 2. **Who activates:** supervisors and admins can both save drafts and make a version live (same as ISP uploads today).
 3. **Form definitions:** fixed in code, one typed schema per form, versioned by `formKey` + `formRevision`. Not admin-editable.
 4. **Admission rule:** remind supervisors/admins when an active resident has no finalized evac assessment 3 days after admission.
@@ -68,7 +68,7 @@ Long text fields use plain text with light markup (`- ` bullets, blank-line para
 
 ## Design
 
-### Storage (migration 0018)
+### Storage (migration 0027 — renumber if code-login's 0027 merges first)
 
 `isp_files`:
 - add `form_key varchar(64)`, `form_revision varchar(32)`, `form_data jsonb`
@@ -124,3 +124,54 @@ Migrations are hand-applied in this repo — verify and reconcile the drizzle jo
 - **Section 6 title** on the ISP — assumed *Transportation*.
 - **IRIS consultant prefill** — use `residents.caseManagerName`, or leave blank?
 - **Admission rule for existing residents** — R7 as written alerts immediately for any existing active resident with no evac assessment at all. Intended (surfaces real gaps) but may be noisy on first run.
+
+---
+
+## Native signing (added 2026-12-01)
+
+### What gets signed
+
+A **finalized** form-built ISP is frozen. On finalize the server computes `content_hash = sha256(canonicalJson({formKey, formRevision, formData}))` (keys sorted, no whitespace) and stores it on the row. Every signature records the hash it was given. Hashing the data (not a rendering) means the print view, the remote signing page and the inspector view all prove they show the same content: each recomputes the hash and shows "altered after signing" if it no longer matches. No PDF library is needed. A finalized row is never edited; corrections go out as a new version ("New version from current").
+
+### Signers
+
+Signers come from the ISP's **Participants** list (name + role). Roles: `resident`, `guardian`, `provider` (licensee), `supervisor`, `iris_consultant`, `case_manager`, `other`. The supervisor marks which participants must sign (default: all).
+
+### Two ways to sign
+
+1. **On this device (in person).** A supervisor/admin opens the finalized ISP on a house tablet, picks a participant and hands over the device. The signer reads the document, ticks the e-sign consent, and draws (or types) a signature. Recorded: signer name/role, method `in_person`, the logged-in user who facilitated it, device id, IP, user agent, timestamp, hash.
+2. **Remote link.** For a guardian or IRIS consultant. The supervisor enters/confirms an email (prefilled from the guardian record or the resident's case manager email). The app emails a single-use link (random 32-byte token, only its sha256 is stored, expires in 7 days). Opening it asks for a 6-digit code emailed separately (sha256 stored, 10-minute expiry, 5 attempts). Only after the code is verified does the page show the document, consent and signature pad. Recorded as above, plus OTP verification time and the masked email.
+
+Public signing routes (`/sign/[token]` page, `/api/sign/*`) go on the proxy's public allowlist because the token + OTP are their own guard. They are rate-limited per token and per IP.
+
+### Execution and activation
+
+`lib/forms/signatures.ts` decides when an ISP is **executed** (all required signers signed) and whether it may be activated while signatures are pending. That rule is the business decision for this feature (see the open question below).
+
+### Certificate
+
+The print view of a signed ISP ends with a **Signature Certificate** page listing each signer: name, role, method, signed at, how identity was verified (facilitated by X on device / email code to j\*\*\*@example.com), IP, and the document hash. Declined or voided requests are listed too.
+
+### Storage — `isp_signatures`
+
+`id, isp_file_id → isp_files (cascade), resident_id, content_hash, participant_index, signer_name, signer_role, signer_email, required, method (in_person|remote), status (pending|signed|declined|voided), signature_kind (drawn|typed), signature_image (PNG data URL ≤ 150 KB), typed_signature, consent_version, consented_at, signed_at, ip_address, user_agent, facilitated_by, facilitated_by_name, device_id, token_hash (unique), token_expires_at, otp_hash, otp_expires_at, otp_attempts, otp_verified_at, sent_count, last_sent_at, decline_reason, created_by, created_at, voided_at, voided_by`.
+
+### Phases (revised)
+
+1. Migration + schema + form definitions + canonical hash + tests.
+2. Fire Evac: API, editor, print view, cron.
+3. ISP: API, editor, print view, review diff, activation guard.
+4. Native signing: in-person + remote OTP + certificate.
+5. Inspector + document viewer integration; browser verification; PR against `deployment`.
+
+### Decisions taken by default (2026-12-01, change if wrong)
+
+- **Evac finalization:** every item in Sections I–VII must be answered (Yes/No/N/A); no "exactly one Yes" rule (the real sample has Section VI with no Yes).
+- **ISP Section 6 title:** "Transportation", pending confirmation.
+- **IRIS consultant prefill:** from `residents.caseManagerName` (editable).
+- **Admission rule for existing residents:** alerts immediately for any active resident with no finalized evac assessment (surfaces real gaps).
+
+### Open
+
+- **Signature completeness rule** (who must sign, and whether a pending signature blocks activation) — implemented in `lib/forms/signatures.ts`.
+- Confirm with the DQA regional office and the IRIS agency that e-signed ISPs are accepted.

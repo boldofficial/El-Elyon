@@ -2,6 +2,7 @@ import {db} from '../index';
 import {isp, ispFiles, ispFileAcknowledgments, complianceAlerts, residents} from '../schema';
 import {eq, and, sql, InferInsertModel, InferSelectModel, isNull, or} from 'drizzle-orm';
 import {requireCareAccess, logAudit} from '@/lib/db-helpers';
+import {assertFormIspActivatable, logActivationWithSignatureGaps} from './isp-forms';
 
 type IspInsert = InferInsertModel<typeof isp>;
 type IspSelect = InferSelectModel<typeof isp>;
@@ -122,7 +123,11 @@ export async function createISPFile(args: {
 }
 
 // Mutation: Activate ISP File
-export async function activateISPFile(ispFileId: string, activatedByClerkUserId: string) {
+export async function activateISPFile(
+  ispFileId: string,
+  activatedByClerkUserId: string,
+  options: { acknowledgeSignatureGaps?: boolean; auditClerkUserId?: string } = {},
+) {
   // Permissions checked in API route
   // await requireSupervisorAccess(activatedByClerkUserId);
 
@@ -133,6 +138,13 @@ export async function activateISPFile(ispFileId: string, activatedByClerkUserId:
   if (!ispFileToActivate) {
     throw new Error('ISP file not found');
   }
+
+  // In-app plans must be finalized and unaltered. Missing or declined
+  // signatures are the manager's call but must be acknowledged explicitly
+  // (lib/forms/signatures.ts decideActivation).
+  const signatureGaps = await assertFormIspActivatable(ispFileToActivate, {
+    acknowledgeSignatureGaps: options.acknowledgeSignatureGaps,
+  });
 
   // Archive any currently active ISP for this resident
   await db.update(ispFiles)
@@ -150,6 +162,10 @@ export async function activateISPFile(ispFileId: string, activatedByClerkUserId:
 
   if (!activatedISP) {
     throw new Error('Failed to activate ISP file');
+  }
+
+  if (options.auditClerkUserId) {
+    await logActivationWithSignatureGaps(options.auditClerkUserId, ispFileToActivate, signatureGaps);
   }
 
   // A newly activated ISP resets the 6-month clock, so clear any active ISP
