@@ -268,43 +268,42 @@ export default function WaterTemperatureWorkspace({canManage = false}: {canManag
 								))}
 							</select>
 						</div>
-						{canManage && (
-							<>
-							<div>
-								<label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="water-month">
-									Month
-								</label>
-								<select
-									id="water-month"
-									className={inputClass}
-									value={month}
-									onChange={(event) => setMonth(Number(event.target.value))}>
-									{WATER_TEMPERATURE_MONTH_NAMES.map((name, index) => (
-										<option key={name} value={index + 1}>
-											{name}
-										</option>
-									))}
-								</select>
-							</div>
-							<div>
-								<label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="water-year">
-									Year
-								</label>
-								<input
-									id="water-year"
-									type="number"
-									min={2020}
-									max={2100}
-									className={inputClass}
-									value={year}
-									onChange={(event) => setYear(Number(event.target.value))}
-								/>
-								{!validYear && (
-									<p className="mt-1 text-xs text-red-700">Choose a year from 2020 through 2100.</p>
-								)}
-							</div>
-							</>
-						)}
+						{/* Everyone can browse past months: the server already scopes
+						    reads to the caller's houses, and restrictToStaffBackfill
+						    leaves staff past-month cells read-only. */}
+						<div>
+							<label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="water-month">
+								Month
+							</label>
+							<select
+								id="water-month"
+								className={inputClass}
+								value={month}
+								onChange={(event) => setMonth(Number(event.target.value))}>
+								{WATER_TEMPERATURE_MONTH_NAMES.map((name, index) => (
+									<option key={name} value={index + 1}>
+										{name}
+									</option>
+								))}
+							</select>
+						</div>
+						<div>
+							<label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="water-year">
+								Year
+							</label>
+							<input
+								id="water-year"
+								type="number"
+								min={2020}
+								max={2100}
+								className={inputClass}
+								value={year}
+								onChange={(event) => setYear(Number(event.target.value))}
+							/>
+							{!validYear && (
+								<p className="mt-1 text-xs text-red-700">Choose a year from 2020 through 2100.</p>
+							)}
+						</div>
 					</div>
 					{canManage && (
 						<button
