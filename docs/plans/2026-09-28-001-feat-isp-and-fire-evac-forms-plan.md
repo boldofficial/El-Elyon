@@ -68,7 +68,7 @@ Long text fields use plain text with light markup (`- ` bullets, blank-line para
 
 ## Design
 
-### Storage (migration 0027 — renumber if code-login's 0027 merges first)
+### Storage (migrations 0028 + 0029; renumbered after code-login took 0027)
 
 `isp_files`:
 - add `form_key varchar(64)`, `form_revision varchar(32)`, `form_data jsonb`

@@ -1,5 +1,5 @@
 {
-  "id": "58727802-e4dd-482f-b4a6-7d7ced78e392",
+  "id": "0e2dadf5-f4b6-46f6-bb67-79978e5da483",
   "prevId": "70770691-3e0d-4df9-bf9c-fb6e4ff6d741",
   "version": "7",
   "dialect": "postgresql",
@@ -1254,9 +1254,55 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "secret_hash": {
+          "name": "secret_hash",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paired_at": {
+          "name": "paired_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paired_by": {
+          "name": "paired_by",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_code_attempts": {
+          "name": "failed_code_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "locked_until": {
+          "name": "locked_until",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "devices_secret_hash_uidx": {
+          "name": "devices_secret_hash_uidx",
+          "columns": [
+            {
+              "expression": "secret_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "devices_device_id_idx": {
           "name": "devices_device_id_idx",
           "columns": [
@@ -1304,6 +1350,74 @@
         }
       },
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.employee_login_codes": {
+      "name": "employee_login_codes",
+      "schema": "",
+      "columns": {
+        "employee_id": {
+          "name": "employee_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "employee_login_codes_code_hash_uidx": {
+          "name": "employee_login_codes_code_hash_uidx",
+          "columns": [
+            {
+              "expression": "code_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "employee_login_codes_employee_id_employees_id_fk": {
+          "name": "employee_login_codes_employee_id_employees_id_fk",
+          "tableFrom": "employee_login_codes",
+          "tableTo": "employees",
+          "columnsFrom": [
+            "employee_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -2381,62 +2495,7 @@
           "name": "version",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'final'"
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "form_key": {
-          "name": "form_key",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "form_revision": {
-          "name": "form_revision",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "form_data": {
-          "name": "form_data",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finalized_at": {
-          "name": "finalized_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finalized_by": {
-          "name": "finalized_by",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "content_hash": {
-          "name": "content_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "mobility_needs": {
           "name": "mobility_needs",
@@ -2556,16 +2615,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "fire_evac_status_check": {
-          "name": "fire_evac_status_check",
-          "value": "\"fire_evac\".\"status\" in ('draft', 'final')"
-        },
-        "fire_evac_final_version_check": {
-          "name": "fire_evac_final_version_check",
-          "value": "\"fire_evac\".\"status\" <> 'final' or \"fire_evac\".\"version\" is not null"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.guardian_checklist_links": {
@@ -4080,61 +4130,25 @@
           "name": "file_storage_id",
           "type": "varchar(500)",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "file_name": {
           "name": "file_name",
           "type": "varchar(255)",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "file_size": {
           "name": "file_size",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "content_type": {
           "name": "content_type",
           "type": "varchar(100)",
           "primaryKey": false,
-          "notNull": false
-        },
-        "form_key": {
-          "name": "form_key",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "form_revision": {
-          "name": "form_revision",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "form_data": {
-          "name": "form_data",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finalized_at": {
-          "name": "finalized_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finalized_by": {
-          "name": "finalized_by",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "content_hash": {
-          "name": "content_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "prepared_by": {
           "name": "prepared_by",
@@ -4271,331 +4285,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "isp_files_file_or_form_check": {
-          "name": "isp_files_file_or_form_check",
-          "value": "\"isp_files\".\"file_storage_id\" is not null or \"isp_files\".\"form_data\" is not null"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.isp_signatures": {
-      "name": "isp_signatures",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "isp_file_id": {
-          "name": "isp_file_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resident_id": {
-          "name": "resident_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content_hash": {
-          "name": "content_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "participant_index": {
-          "name": "participant_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "signer_name": {
-          "name": "signer_name",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signer_role": {
-          "name": "signer_role",
-          "type": "varchar(40)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signer_email": {
-          "name": "signer_email",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "required": {
-          "name": "required",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "method": {
-          "name": "method",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "signature_kind": {
-          "name": "signature_kind",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "signature_image": {
-          "name": "signature_image",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "typed_signature": {
-          "name": "typed_signature",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consent_version": {
-          "name": "consent_version",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consented_at": {
-          "name": "consented_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "signed_at": {
-          "name": "signed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ip_address": {
-          "name": "ip_address",
-          "type": "varchar(100)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_agent": {
-          "name": "user_agent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facilitated_by": {
-          "name": "facilitated_by",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facilitated_by_name": {
-          "name": "facilitated_by_name",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "token_expires_at": {
-          "name": "token_expires_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "otp_hash": {
-          "name": "otp_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "otp_expires_at": {
-          "name": "otp_expires_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "otp_attempts": {
-          "name": "otp_attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "otp_verified_at": {
-          "name": "otp_verified_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sent_count": {
-          "name": "sent_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_sent_at": {
-          "name": "last_sent_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decline_reason": {
-          "name": "decline_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "voided_at": {
-          "name": "voided_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "voided_by": {
-          "name": "voided_by",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "isp_signatures_isp_file_idx": {
-          "name": "isp_signatures_isp_file_idx",
-          "columns": [
-            {
-              "expression": "isp_file_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "isp_signatures_resident_idx": {
-          "name": "isp_signatures_resident_idx",
-          "columns": [
-            {
-              "expression": "resident_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "isp_signatures_token_hash_idx": {
-          "name": "isp_signatures_token_hash_idx",
-          "columns": [
-            {
-              "expression": "token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "isp_signatures_isp_file_id_isp_files_id_fk": {
-          "name": "isp_signatures_isp_file_id_isp_files_id_fk",
-          "tableFrom": "isp_signatures",
-          "tableTo": "isp_files",
-          "columnsFrom": [
-            "isp_file_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "isp_signatures_resident_id_residents_id_fk": {
-          "name": "isp_signatures_resident_id_residents_id_fk",
-          "tableFrom": "isp_signatures",
-          "tableTo": "residents",
-          "columnsFrom": [
-            "resident_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "isp_signatures_method_check": {
-          "name": "isp_signatures_method_check",
-          "value": "\"isp_signatures\".\"method\" in ('in_person', 'remote')"
-        },
-        "isp_signatures_status_check": {
-          "name": "isp_signatures_status_check",
-          "value": "\"isp_signatures\".\"status\" in ('pending', 'signed', 'declined', 'voided')"
-        },
-        "isp_signatures_signed_check": {
-          "name": "isp_signatures_signed_check",
-          "value": "\"isp_signatures\".\"status\" <> 'signed' or (\"isp_signatures\".\"signed_at\" is not null and (\"isp_signatures\".\"signature_image\" is not null or \"isp_signatures\".\"typed_signature\" is not null))"
-        },
-        "isp_signatures_remote_email_check": {
-          "name": "isp_signatures_remote_email_check",
-          "value": "\"isp_signatures\".\"method\" <> 'remote' or \"isp_signatures\".\"signer_email\" is not null"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.kiosk_pairing_tokens": {
