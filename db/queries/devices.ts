@@ -38,7 +38,7 @@
 
 import {db} from '../index';
 import {devices} from '../schema';
-import {eq, desc} from 'drizzle-orm';
+import {and, eq, desc} from 'drizzle-orm';
 import {getUserRoleDoc} from '@/lib/db-helpers';
 
 // Helper: Check admin access for queries (no audit logging)
@@ -80,7 +80,19 @@ export async function listDevices(clerkUserId: string, location?: string) {
         lastUsedBy: device.lastUsedBy,
         metadata: device.metadata,
         notes: device.notes,
+        // Never return secretHash itself - only whether one is set.
+        isPaired: device.secretHash !== null,
+        pairedAt: device.pairedAt,
     }));
+}
+
+// Query: the active device whose pairing secret hashes to this value.
+// Used by lib/device-session.ts; an unpaired or deactivated device never
+// matches, so unpairing or deactivating takes effect on the next request.
+export async function getActiveDeviceBySecretHash(secretHash: string) {
+    return await db.query.devices.findFirst({
+        where: and(eq(devices.secretHash, secretHash), eq(devices.isActive, true)),
+    });
 }
 
 // Query: Check if a device is registered and active

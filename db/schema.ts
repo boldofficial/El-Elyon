@@ -172,6 +172,32 @@ export const employees = pgTable(
 	})
 );
 
+// Code-based sign-in codes (staff + supervisors only; admins use email).
+//
+// Kept in its own table, not on `employees`, so that no employee query -
+// and so no API that returns employee rows - can ever carry the hash.
+// One row per employee; resetting a code replaces the row.
+//
+// code_hash is HMAC-SHA256 of the normalized code keyed by
+// LOGIN_CODE_PEPPER: a keyed hash, so the code can be looked up directly
+// (there is no username). See lib/login-code.ts.
+export const employeeLoginCodes = pgTable(
+	'employee_login_codes',
+	{
+		employeeId: uuid('employee_id')
+			.primaryKey()
+			.references(() => employees.id, {onDelete: 'cascade'}),
+		codeHash: varchar('code_hash', {length: 64}).notNull(),
+		setAt: timestamp('set_at').notNull().defaultNow(),
+		setBy: varchar('set_by', {length: 255}).notNull()
+	},
+	(table) => ({
+		codeHashUidx: uniqueIndex('employee_login_codes_code_hash_uidx').on(
+			table.codeHash
+		)
+	})
+);
+
 // Roles Table
 export const roles = pgTable(
 	'roles',
@@ -691,9 +717,21 @@ export const devices = pgTable(
 			screenResolution?: string;
 			ipAddress?: string;
 		}>(),
-		notes: text('notes')
+		notes: text('notes'),
+
+		// Pairing credential: SHA-256 of the random secret held only in the
+		// device's httpOnly `ee_device` cookie. Null = registered the old way
+		// (by typed device ID) and not yet paired for code sign-in.
+		secretHash: varchar('secret_hash', {length: 64}),
+		pairedAt: timestamp('paired_at'),
+		pairedBy: varchar('paired_by', {length: 255}),
+
+		// Code sign-in lockout is per device (the code is the only input).
+		failedCodeAttempts: integer('failed_code_attempts').notNull().default(0),
+		lockedUntil: timestamp('locked_until')
 	},
 	(table) => ({
+		secretHashUidx: uniqueIndex('devices_secret_hash_uidx').on(table.secretHash),
 		deviceIdIdx: index('devices_device_id_idx').on(table.deviceId),
 		locationIdx: index('devices_location_idx').on(table.location),
 		isActiveIdx: index('devices_is_active_idx').on(table.isActive)
