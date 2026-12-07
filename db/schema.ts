@@ -421,10 +421,23 @@ export const ispFiles = pgTable(
 		versionLabel: varchar('version_label', {length: 255}).notNull(),
 		effectiveDate: timestamp('effective_date').notNull(),
 		status: varchar('status', {length: 50}).notNull(),
-		fileStorageId: varchar('file_storage_id', {length: 500}).notNull(),
-		fileName: varchar('file_name', {length: 255}).notNull(),
-		fileSize: integer('file_size').notNull(),
-		contentType: varchar('content_type', {length: 100}).notNull(),
+		// File columns are set for uploaded plans and null for plans filled in
+		// the app (form_data). The CHECK below requires one or the other.
+		fileStorageId: varchar('file_storage_id', {length: 500}),
+		fileName: varchar('file_name', {length: 255}),
+		fileSize: integer('file_size'),
+		contentType: varchar('content_type', {length: 100}),
+		// In-app form (lib/forms). formKey + formRevision say which typed schema
+		// formData was written against.
+		formKey: varchar('form_key', {length: 64}),
+		formRevision: varchar('form_revision', {length: 32}),
+		formData: jsonb('form_data').$type<Record<string, unknown>>(),
+		// Set once a form-built plan is finalized. A finalized row is frozen:
+		// contentHash = sha256(canonical form data), and signatures bind to it.
+		// Only finalized form rows can be activated.
+		finalizedAt: timestamp('finalized_at'),
+		finalizedBy: varchar('finalized_by', {length: 255}),
+		contentHash: varchar('content_hash', {length: 64}),
 		preparedBy: varchar('prepared_by', {length: 255}),
 		notes: text('notes'),
 		uploadedBy: varchar('uploaded_by', {length: 255}).notNull(),
@@ -443,6 +456,10 @@ export const ispFiles = pgTable(
 		residentVersionIdx: index('isp_files_resident_version_idx').on(
 			table.residentId,
 			table.versionLabel
+		),
+		fileOrFormCheck: check(
+			'isp_files_file_or_form_check',
+			sql`${table.fileStorageId} is not null or ${table.formData} is not null`
 		)
 	})
 );
@@ -560,7 +577,21 @@ export const fireEvac = pgTable(
 			.notNull()
 			.references(() => residents.id, {onDelete: 'cascade'}),
 		location: varchar('location', {length: 255}),
-		version: integer('version').notNull(),
+		// Assigned when the assessment becomes final; null while it is a draft.
+		version: integer('version'),
+		// 'draft' | 'final'. Uploaded files are final on creation. Drafts never
+		// count for compliance and are hidden from staff and inspectors.
+		status: varchar('status', {length: 20}).notNull().default('final'),
+		// The form's "Date Form Completed". The 12-month clock runs from this,
+		// falling back to createdAt for uploaded files.
+		completedAt: timestamp('completed_at'),
+		formKey: varchar('form_key', {length: 64}),
+		formRevision: varchar('form_revision', {length: 32}),
+		formData: jsonb('form_data').$type<Record<string, unknown>>(),
+		finalizedAt: timestamp('finalized_at'),
+		finalizedBy: varchar('finalized_by', {length: 255}),
+		contentHash: varchar('content_hash', {length: 64}),
+		updatedAt: timestamp('updated_at'),
 		mobilityNeeds: text('mobility_needs'),
 		assistanceRequired: text('assistance_required'),
 		medicalEquipment: text('medical_equipment'),
@@ -575,7 +606,86 @@ export const fireEvac = pgTable(
 	},
 	(table) => ({
 		residentIdIdx: index('fire_evac_resident_id_idx').on(table.residentId),
-		locationIdx: index('fire_evac_location_idx').on(table.location)
+		locationIdx: index('fire_evac_location_idx').on(table.location),
+		statusCheck: check(
+			'fire_evac_status_check',
+			sql`${table.status} in ('draft', 'final')`
+		),
+		finalHasVersionCheck: check(
+			'fire_evac_final_version_check',
+			sql`${table.status} <> 'final' or ${table.version} is not null`
+		)
+	})
+);
+
+// ISP Signatures Table
+// One row per participant asked to sign a finalized, form-built ISP. Signed
+// rows bind to the ISP's content_hash at signing time. Remote requests store
+// only sha256 hashes of the link token and the emailed one-time code.
+export const ispSignatures = pgTable(
+	'isp_signatures',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		ispFileId: uuid('isp_file_id')
+			.notNull()
+			.references(() => ispFiles.id, {onDelete: 'cascade'}),
+		residentId: uuid('resident_id')
+			.notNull()
+			.references(() => residents.id, {onDelete: 'cascade'}),
+		contentHash: varchar('content_hash', {length: 64}).notNull(),
+		participantIndex: integer('participant_index'),
+		signerName: varchar('signer_name', {length: 255}).notNull(),
+		signerRole: varchar('signer_role', {length: 40}).notNull(),
+		signerEmail: varchar('signer_email', {length: 255}),
+		required: boolean('required').notNull().default(true),
+		method: varchar('method', {length: 20}).notNull(),
+		status: varchar('status', {length: 20}).notNull().default('pending'),
+		signatureKind: varchar('signature_kind', {length: 10}),
+		signatureImage: text('signature_image'),
+		typedSignature: varchar('typed_signature', {length: 255}),
+		consentVersion: varchar('consent_version', {length: 32}),
+		consentedAt: timestamp('consented_at'),
+		signedAt: timestamp('signed_at'),
+		ipAddress: varchar('ip_address', {length: 100}),
+		userAgent: text('user_agent'),
+		facilitatedBy: varchar('facilitated_by', {length: 255}),
+		facilitatedByName: varchar('facilitated_by_name', {length: 255}),
+		deviceId: varchar('device_id', {length: 255}),
+		tokenHash: varchar('token_hash', {length: 64}),
+		tokenExpiresAt: timestamp('token_expires_at'),
+		otpHash: varchar('otp_hash', {length: 64}),
+		otpExpiresAt: timestamp('otp_expires_at'),
+		otpAttempts: integer('otp_attempts').notNull().default(0),
+		otpVerifiedAt: timestamp('otp_verified_at'),
+		sentCount: integer('sent_count').notNull().default(0),
+		lastSentAt: timestamp('last_sent_at'),
+		declineReason: text('decline_reason'),
+		declinedAt: timestamp('declined_at'),
+		createdBy: varchar('created_by', {length: 255}).notNull(),
+		createdAt: timestamp('created_at').notNull().defaultNow(),
+		voidedAt: timestamp('voided_at'),
+		voidedBy: varchar('voided_by', {length: 255})
+	},
+	(table) => ({
+		ispFileIdx: index('isp_signatures_isp_file_idx').on(table.ispFileId),
+		residentIdx: index('isp_signatures_resident_idx').on(table.residentId),
+		tokenHashIdx: uniqueIndex('isp_signatures_token_hash_idx').on(table.tokenHash),
+		methodCheck: check(
+			'isp_signatures_method_check',
+			sql`${table.method} in ('in_person', 'remote')`
+		),
+		statusCheck: check(
+			'isp_signatures_status_check',
+			sql`${table.status} in ('pending', 'signed', 'declined', 'voided')`
+		),
+		signedHasSignatureCheck: check(
+			'isp_signatures_signed_check',
+			sql`${table.status} <> 'signed' or (${table.signedAt} is not null and (${table.signatureImage} is not null or ${table.typedSignature} is not null))`
+		),
+		remoteHasEmailCheck: check(
+			'isp_signatures_remote_email_check',
+			sql`${table.method} <> 'remote' or ${table.signerEmail} is not null`
+		)
 	})
 );
 
@@ -2088,6 +2198,18 @@ export const ispFilesRelations = relations(ispFiles, ({one, many}) => ({
 	}),
 	accessLogs: many(ispAccessLogs),
 	acknowledgments: many(ispFileAcknowledgments),
+	signatures: many(ispSignatures),
+}));
+
+export const ispSignaturesRelations = relations(ispSignatures, ({one}) => ({
+	ispFile: one(ispFiles, {
+		fields: [ispSignatures.ispFileId],
+		references: [ispFiles.id]
+	}),
+	resident: one(residents, {
+		fields: [ispSignatures.residentId],
+		references: [residents.id]
+	})
 }));
 
 export const ispFileAcknowledgmentsRelations = relations(

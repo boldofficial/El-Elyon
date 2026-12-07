@@ -1,14 +1,22 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { FileText, Upload, Download, Trash2, X, AlertCircle, Siren, Calendar } from "lucide-react";
+import { Upload, Download, X, AlertCircle, Siren, Calendar, ClipboardCheck, Eye, PencilLine } from "lucide-react";
+import FireEvacAssessment from "../forms/FireEvacAssessment";
+import { fireEvacAnchorDate, fireEvacDueDate, fireEvacDueState } from "@/lib/fire-evac-status";
 
 // Define interfaces for data structures
 interface FireEvacPlan {
   id: string; // Changed from _id to id to match schema
   residentId: string;
-  fileStorageId: string;
-  fileName: string;
-  contentType: string;
+  // Null for assessments filled in the app (formKey set instead).
+  fileStorageId: string | null;
+  fileName: string | null;
+  contentType: string | null;
+  formKey?: string | null;
+  completedAt?: string | null;
+  finalizedBy?: string | null;
+  updatedAt?: string | null;
+  recordStatus: "draft" | "final";
   mobilityNeeds?: string;
   assistanceRequired?: string;
   medicalEquipment?: string;
@@ -18,7 +26,7 @@ interface FireEvacPlan {
   dueDate: number; // Calculated on backend or frontend
   status: string; // e.g., "ok", "due-soon", "overdue"
   daysUntilDue: number; // Calculated or from backend
-  version: number;
+  version: number | null;
 }
 
 type Props = {
@@ -33,6 +41,10 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [loadingPlans, setLoadingPlans] = useState(true);
+  const [drafts, setDrafts] = useState<FireEvacPlan[]>([]);
+  const [canManage, setCanManage] = useState(false);
+  const [openFormId, setOpenFormId] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   
   const [formData, setFormData] = useState({
     mobilityNeeds: "",
@@ -42,35 +54,49 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
     notes: "",
   });
 
-  const fetchFireEvacPlans = useCallback(async () => {
-    setLoadingPlans(true);
+  // `silent` refreshes the list behind an open assessment. The full-panel spinner
+  // unmounts the panel's children, which would remount the open editor.
+  const fetchFireEvacPlans = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoadingPlans(true);
     try {
-      const res = await fetch(`/api/care/fire-evac-plans?residentId=${residentId}`);
+      const [res, roleRes] = await Promise.all([
+        fetch(`/api/care/fire-evac-plans?residentId=${residentId}`),
+        fetch('/api/users/role'),
+      ]);
       if (!res.ok) {
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       // The API returns the plans directly
       const data = await res.json();
-      
-      const enrichedData = data.map((plan: any) => {
-          const createdAt = new Date(plan.createdAt || Date.now()).getTime();
-          const dueDate = createdAt + 365 * 24 * 60 * 60 * 1000;
-          const now = Date.now();
-          const daysUntilDue = Math.ceil((dueDate - now) / (1000 * 60 * 60 * 24));
-          
-          let status = 'ok';
-          if (daysUntilDue < 0) status = 'overdue';
-          else if (daysUntilDue <= 30) status = 'due-soon';
+      const role = roleRes.ok ? (await roleRes.json())?.role : null;
+      setCanManage(role === 'admin' || role === 'supervisor');
 
+      // Only final assessments count; the clock runs from the date completed
+      // (uploads: the upload date). See lib/fire-evac-status.ts.
+      const enrichedData = data.map((plan: any) => {
+          const row = {
+            status: plan.status ?? 'final',
+            completedAt: plan.completedAt ? new Date(plan.completedAt) : null,
+            createdAt: plan.createdAt ? new Date(plan.createdAt) : null,
+          };
+          const due = fireEvacDueDate(row) ?? new Date();
+          const daysUntilDue = Math.ceil((due.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
           return {
               ...plan,
-              dueDate,
+              recordStatus: row.status,
+              createdAt: (fireEvacAnchorDate(row) ?? new Date()).getTime(),
+              dueDate: due.getTime(),
               daysUntilDue,
-              status
+              status: fireEvacDueState(due, new Date()),
           };
       });
 
-      setFireEvacPlans(enrichedData);
+      setDrafts(enrichedData.filter((p: FireEvacPlan) => p.recordStatus === 'draft'));
+      setFireEvacPlans(
+        enrichedData
+          .filter((p: FireEvacPlan) => p.recordStatus === 'final')
+          .sort((a: FireEvacPlan, b: FireEvacPlan) => b.createdAt - a.createdAt)
+      );
     } catch (error: any) {
       console.error("Error fetching fire evac plans:", error);
       toast.error("Failed to load fire evacuation plans.");
@@ -168,8 +194,47 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
     }
   };
 
-  const handleDownload = (fileStorageId: string) => {
+  const handleDownload = (fileStorageId: string | null) => {
+    if (!fileStorageId) return;
     window.open(`/api/uploads?fileId=${fileStorageId}`, '_blank');
+  };
+
+  // Start an assessment in the app. If an earlier in-app assessment exists,
+  // offer to carry its answers over for re-evaluation.
+  const startAssessment = async () => {
+    setStarting(true);
+    try {
+      const prefillRes = await fetch(`/api/care/fire-evac-forms?residentId=${residentId}`);
+      if (!prefillRes.ok) throw new Error("Could not prepare the form");
+      const prefill = await prefillRes.json();
+      let formData = prefill.blank;
+      if (
+        prefill.fromLatest &&
+        window.confirm(
+          `Start from the answers in version ${prefill.fromLatest.sourceVersion}? You will still need to review every item, set today's date and list the evaluators.\n\nChoose Cancel for a blank form.`
+        )
+      ) {
+        formData = prefill.fromLatest.data;
+      }
+      const res = await fetch('/api/care/fire-evac-forms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ residentId, formData }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Could not start the assessment");
+      const row = await res.json();
+      await fetchFireEvacPlans();
+      setOpenFormId(row.id);
+    } catch (error: any) {
+      toast.error(error.message || "Could not start the assessment");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const openPlan = (plan: FireEvacPlan) => {
+    if (plan.formKey) setOpenFormId(plan.id);
+    else handleDownload(plan.fileStorageId);
   };
 
   const statusColors = {
@@ -200,17 +265,23 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
       {/* Header */}
       <div className="flex items-start justify-between border-b pb-4">
         <div>
-          <h2 className="text-xl font-semibold leading-none tracking-tight">Fire Evacuation Plans</h2>
-          <p className="text-sm text-gray-500 mt-1.5">Manage annual evacuation plans for {residentName}</p>
+          <h2 className="text-xl font-semibold leading-none tracking-tight">Fire Evacuation Assessments</h2>
+          <p className="text-sm text-gray-500 mt-1.5">Resident evacuation assessments (F-62373) for {residentName}. Due within 3 days of admission and every 12 months.</p>
         </div>
         <div className="flex items-center gap-2">
+            {canManage && !showUploadForm && (
+                <button onClick={() => void startAssessment()} disabled={starting} className={btnPrimary}>
+                    <ClipboardCheck className="mr-2 h-4 w-4" />
+                    {starting ? "Starting…" : "Fill assessment"}
+                </button>
+            )}
             {!showUploadForm && (
                 <button
                     onClick={() => setShowUploadForm(true)}
-                    className={btnPrimary}
+                    className={canManage ? btnSecondary : btnPrimary}
                 >
                     <Upload className="mr-2 h-4 w-4" />
-                    Upload New Plan
+                    Upload file
                 </button>
             )}
             {onClose && (
@@ -308,6 +379,29 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
             </div>
         )}
 
+        {/* In-app drafts (supervisors/admins only) */}
+        {drafts.length > 0 && (
+            <div>
+                <h3 className="text-sm font-medium mb-3 text-gray-500 uppercase tracking-wider">In progress</h3>
+                <ul className="space-y-2">
+                    {drafts.map((d) => (
+                        <li key={d.id} className="flex items-center justify-between gap-4 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
+                            <div className="text-sm">
+                                <span className="font-medium text-gray-900">Draft assessment</span>
+                                <span className="ml-2 text-gray-500">
+                                    last saved {new Date(d.updatedAt || d.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                </span>
+                            </div>
+                            <button onClick={() => setOpenFormId(d.id)} className={btnSecondary}>
+                                <PencilLine className="mr-2 h-4 w-4" />
+                                Continue
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        )}
+
         {/* Current Plan */}
         <div>
              <h3 className="text-sm font-medium mb-3 text-gray-500 uppercase tracking-wider">Current Plan</h3>
@@ -327,14 +421,15 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
                                 </div>
                                 <div className="text-sm text-gray-500 mt-1 flex gap-4">
                                      <span className="flex items-center gap-1">
-                                        Uploaded: {new Date(latestPlan.createdAt || Date.now()).toLocaleDateString()}
+                                        {latestPlan.formKey ? 'Completed' : 'Uploaded'}: {new Date(latestPlan.createdAt || Date.now()).toLocaleDateString()}
                                      </span>
+                                     {latestPlan.finalizedBy && <span>by {latestPlan.finalizedBy}</span>}
                                 </div>
                             </div>
                         </div>
-                        <button onClick={() => handleDownload(latestPlan.fileStorageId)} className={btnSecondary}>
-                            <Download className="mr-2 h-4 w-4" />
-                            Download Plan
+                        <button onClick={() => openPlan(latestPlan)} className={btnSecondary}>
+                            {latestPlan.formKey ? <Eye className="mr-2 h-4 w-4" /> : <Download className="mr-2 h-4 w-4" />}
+                            {latestPlan.formKey ? 'View / Print' : 'Download Plan'}
                         </button>
                     </div>
 
@@ -354,7 +449,7 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
                         </div>
                     </div>
 
-                    <div className="space-y-4">
+                    {!latestPlan.formKey && <div className="space-y-4">
                         <div className="grid grid-cols-2 gap-4">
                             <div>
                                 <span className="text-sm font-medium text-gray-900 block mb-1">Mobility Needs</span>
@@ -377,13 +472,13 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
                                 <p className="text-sm text-gray-600">{latestPlan.specialInstructions}</p>
                             </div>
                         )}
-                    </div>
+                    </div>}
                 </div>
              ) : (
                 <div className="rounded-lg border border-dashed p-8 text-center bg-gray-50/50">
                     <AlertCircle className="mx-auto h-8 w-8 text-gray-400 mb-2" />
-                    <p className="text-sm font-medium text-gray-900">No active plan found</p>
-                    <p className="text-xs text-gray-500 mt-1">Upload a fire evacuation plan above.</p>
+                    <p className="text-sm font-medium text-gray-900">No evacuation assessment on file</p>
+                    <p className="text-xs text-gray-500 mt-1">One is required within 3 days of admission. Fill it in the app or upload a signed copy.</p>
                 </div>
              )}
         </div>
@@ -405,16 +500,17 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
                         <tbody className="[&_tr:last-child]:border-0">
                              {fireEvacPlans.slice(1).map((plan) => (
                                 <tr key={plan.id} className="border-b transition-colors hover:bg-gray-100/50">
-                                    <td className="p-4 align-middle font-medium">Version {plan.version}</td>
+                                    <td className="p-4 align-middle font-medium">Version {plan.version}{plan.formKey ? <span className="ml-2 text-xs font-normal text-gray-500">in app</span> : null}</td>
                                     <td className="p-4 align-middle text-gray-500">{new Date(plan.createdAt || Date.now()).toLocaleDateString()}</td>
                                     <td className="p-4 align-middle text-gray-500 max-w-[200px] truncate">{plan.notes || "-"}</td>
                                     <td className="p-4 align-middle text-right">
                                         <button 
-                                            onClick={() => handleDownload(plan.fileStorageId)}
+                                            onClick={() => openPlan(plan)}
                                             className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-900 hover:bg-gray-100"
-                                            title="Download"
+                                            title={plan.formKey ? "View / Print" : "Download"}
+                                            aria-label={plan.formKey ? `View version ${plan.version}` : `Download version ${plan.version}`}
                                         >
-                                            <Download className="h-4 w-4" />
+                                            {plan.formKey ? <Eye className="h-4 w-4" /> : <Download className="h-4 w-4" />}
                                         </button>
                                     </td>
                                 </tr>
@@ -425,6 +521,14 @@ export default function FireEvacManagement({ residentId, residentName, onClose }
             </div>
         )}
       </div>
+      {openFormId && (
+        <FireEvacAssessment
+          id={openFormId}
+          canEdit={canManage}
+          onClose={() => setOpenFormId(null)}
+          onChanged={() => void fetchFireEvacPlans({ silent: true })}
+        />
+      )}
     </div>
   );
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "isp_signatures" ADD COLUMN "declined_at" timestamp;

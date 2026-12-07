@@ -3,12 +3,14 @@
 import React, {useState, useEffect} from 'react';
 import {toast} from 'sonner';
 import DocumentViewerModal from '../shared/DocumentViewerModal';
+import FormDocumentViewer from '../forms/FormDocumentViewer';
 
 export default function DocumentsWorkspace() {
   const [activeTab, setActiveTab] = useState<'general' | 'isp'>('general');
   const [documents, setDocuments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [openForm, setOpenForm] = useState<{source: 'isp' | 'fire_evac'; id: string} | null>(null);
   const [activeDocument, setActiveDocument] = useState<{
     fileStorageId: string;
     fileName: string;
@@ -132,22 +134,33 @@ export default function DocumentsWorkspace() {
                                 <div className="text-xs">by {doc.uploadedBy}</div>
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                <button 
-                                    onClick={() => setActiveDocument({
-                                        fileStorageId: doc.fileStorageId,
-                                        fileName: activeTab === 'general' ? doc.title : doc.versionLabel,
-                                        contentType: doc.contentType
-                                    })}
-                                    className="text-blue-600 hover:text-blue-900 mr-4"
-                                >
-                                    View
-                                </button>
-                                <button 
-                                    onClick={() => handleDownload(doc.fileStorageId)}
-                                    className="text-gray-600 hover:text-gray-900"
-                                >
-                                    Download
-                                </button>
+                                {doc.hasForm || doc.formKey ? (
+                                  <button
+                                      onClick={() => setOpenForm({source: activeTab === 'isp' ? 'isp' : doc.source, id: doc.id})}
+                                      className="text-blue-600 hover:text-blue-900"
+                                  >
+                                      Open
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button 
+                                        onClick={() => setActiveDocument({
+                                            fileStorageId: doc.fileStorageId,
+                                            fileName: activeTab === 'general' ? doc.title : doc.versionLabel,
+                                            contentType: doc.contentType
+                                        })}
+                                        className="text-blue-600 hover:text-blue-900 mr-4"
+                                    >
+                                        View
+                                    </button>
+                                    <button 
+                                        onClick={() => handleDownload(doc.fileStorageId)}
+                                        className="text-gray-600 hover:text-gray-900"
+                                    >
+                                        Download
+                                    </button>
+                                  </>
+                                )}
                             </td>
                         </tr>
                     ))}
@@ -156,6 +169,7 @@ export default function DocumentsWorkspace() {
         )}
       </div>
 
+      <FormDocumentViewer doc={openForm} onClose={() => setOpenForm(null)} />
       <DocumentViewerModal 
         isOpen={!!activeDocument}
         onClose={() => setActiveDocument(null)}

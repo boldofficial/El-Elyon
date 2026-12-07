@@ -48,6 +48,10 @@ const isApiRoute = createRouteMatcher(['/api/(.*)']);
 //   - /api/internal/*         INTERNAL_API_KEY header (server-to-server)
 //   - /api/auth/webhook       Svix signature (Clerk webhook)
 //   - guardian checklist      signed guardian link token, no Clerk account
+//   - /api/sign/*             ISP remote signing: 256-bit link token + emailed
+//                             one-time code + httpOnly session cookie
+//                             (db/mutations/isp-signatures.ts). Signers are
+//                             guardians/consultants with no Clerk account.
 //   - /api/kiosk/complete-pairing  device pairing happens before any sign-in
 //   - /api/auth/code-login    staff/supervisor code sign-in; there is no Clerk
 //                             session yet. Guarded by the httpOnly
@@ -66,6 +70,7 @@ const isPublicApiRoute = createRouteMatcher([
 	'/api/auth/webhook',
 	'/api/guardian-checklists/by-token',
 	'/api/guardian-checklists/submit',
+	'/api/sign/(.*)',
 	'/api/kiosk/complete-pairing',
 	'/api/auth/code-login',
 	'/api/devices/this-device',
@@ -75,8 +80,11 @@ const isPublicApiRoute = createRouteMatcher([
 ]);
 
 // Pages a signed-in person on an unpaired device may still open once
-// ENFORCE_DEVICE_COOKIE is on: the page that explains why and signs them out.
-const isDeviceGateExemptPage = createRouteMatcher([DEVICE_NOT_PAIRED_PATH]);
+// ENFORCE_DEVICE_COOKIE is on: the page that explains why and signs them out,
+// and the public ISP signing page, which is gated by its own link token + code
+// (not the Clerk session), so a signer who also happens to be signed in on a
+// personal device is not bounced away from it.
+const isDeviceGateExemptPage = createRouteMatcher([DEVICE_NOT_PAIRED_PATH, '/sign/(.*)']);
 
 // Clerk middleware with integrated rate limiting
 export default clerkMiddleware(async (auth, request: NextRequest) => {
