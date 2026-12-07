@@ -206,11 +206,15 @@ import {devices, users, employees} from '../schema';
 import {eq, sql} from 'drizzle-orm';
 import {lockoutAfterFailure} from '@/lib/login-code';
 
+// Every facility device is now a home's shared laptop (decided 2026-12-07).
+// The older values stay valid because rows registered before then carry them.
+export type DeviceType = 'laptop' | 'desktop' | 'kiosk' | 'mobile';
+
 interface RegisterDeviceArgs {
 	deviceId: string;
 	deviceName: string;
 	location: string;
-	deviceType?: 'kiosk' | 'mobile' | 'desktop';
+	deviceType?: DeviceType;
 	metadata?: {
 		browser?: string;
 		os?: string;
@@ -230,7 +234,7 @@ export async function registerDevice(args: RegisterDeviceArgs) {
 			deviceName: args.deviceName,
 			location: args.location,
 			isActive: true,
-			deviceType: args.deviceType || 'desktop',
+			deviceType: args.deviceType || 'laptop',
 			registeredBy: args.registeredBy,
 			registeredAt: new Date(),
 			metadata: args.metadata,
@@ -410,7 +414,7 @@ interface PairDeviceArgs {
 	deviceId: string;
 	deviceName: string;
 	location: string;
-	deviceType: 'kiosk' | 'mobile' | 'desktop';
+	deviceType: DeviceType;
 	secretHash: string;
 	pairedBy: string;
 	// Row this browser was previously paired as, if different - its secret

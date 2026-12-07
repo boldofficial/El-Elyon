@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 		await requireAdminOrPrivilege(userId, 'manage_devices');
 
 		const body = await request.json();
-		const {deviceId, deviceName, location, deviceType, metadata, notes} = body;
+		const {deviceId, deviceName, location, metadata, notes} = body;
 
 		console.log('📱 POST /api/devices', body);
 
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
 			deviceId,
 			deviceName,
 			location,
-			deviceType,
+			deviceType: 'laptop', // every facility device is a home laptop
 			metadata,
 			notes,
 			registeredBy: userId,
