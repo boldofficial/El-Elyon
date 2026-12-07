@@ -545,6 +545,12 @@ export default function DeviceManagementWorkspace() {
 	const [browserDeviceId, setBrowserDeviceId] = useState<string>('');
 	const [showPairForm, setShowPairForm] = useState(false);
 	const [pairing, setPairing] = useState(false);
+	const [editing, setEditing] = useState<{
+		id: string;
+		deviceName: string;
+		location: string;
+	} | null>(null);
+	const [savingEdit, setSavingEdit] = useState(false);
 
 	const fetchThisDevice = useCallback(async () => {
 		try {
@@ -724,8 +730,42 @@ export default function DeviceManagementWorkspace() {
 		}
 	};
 
-	const handleDelete = async (id: string) => {
-		if (!confirm('Are you sure you want to delete this device?')) return;
+	const handleSaveEdit = async () => {
+		if (!editing) return;
+		const deviceName = editing.deviceName.trim();
+		if (!deviceName) {
+			toast.error('Give the device a name');
+			return;
+		}
+		setSavingEdit(true);
+		try {
+			const res = await fetch(`/api/devices/${editing.id}`, {
+				method: 'PATCH',
+				headers: {'Content-Type': 'application/json'},
+				body: JSON.stringify({deviceName, location: editing.location}),
+			});
+			const data = await readJson(res);
+			if (!res.ok) throw new Error(data.error || `Failed to save (error ${res.status})`);
+			toast.success(`"${deviceName}" saved`);
+			setEditing(null);
+			await Promise.all([fetchThisDevice(), fetchDevices()]);
+		} catch (error: any) {
+			toast.error(error.message || 'Failed to save device');
+		} finally {
+			setSavingEdit(false);
+		}
+	};
+
+	const handleDelete = async (device: {id: string; deviceName: string; isPaired: boolean}) => {
+		if (
+			!confirm(
+				device.isPaired
+					? `Delete "${device.deviceName}"? It is paired, so staff will stop being able to sign in with a code on it.`
+					: `Delete "${device.deviceName}"? Use this for old or duplicate entries.`
+			)
+		)
+			return;
+		const id = device.id;
 
 		try {
 			const res = await fetch(`/api/devices/${id}`, {
@@ -1038,7 +1078,7 @@ export default function DeviceManagementWorkspace() {
 			)}
 
 			{/* Devices List */}
-			<div className="bg-white rounded-lg shadow-md border border-gray-200 overflow-hidden">
+			<div className="bg-white rounded-lg shadow-md border border-gray-200 overflow-x-auto">
 				<table className="w-full">
 					<thead className="bg-gray-50 border-b border-gray-200">
 						<tr>
@@ -1060,7 +1100,8 @@ export default function DeviceManagementWorkspace() {
 							<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
 								Last Used
 							</th>
-							<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+							{/* Pinned so it stays in view: it used to be clipped off the right edge. */}
+							<th className="sticky right-0 bg-gray-50 px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
 								Actions
 							</th>
 						</tr>
@@ -1079,9 +1120,21 @@ export default function DeviceManagementWorkspace() {
 							devices.map((device) => (
 								<tr key={device.id} className="hover:bg-gray-50">
 									<td className="px-6 py-4 whitespace-nowrap">
-										<div className="font-medium text-gray-900">
-											{device.deviceName}
-										</div>
+										{editing?.id === device.id ? (
+											<input
+												aria-label="Device name"
+												value={editing.deviceName}
+												maxLength={255}
+												onChange={(e) =>
+													setEditing({...editing, deviceName: e.target.value})
+												}
+												className="w-48 px-2 py-1 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+											/>
+										) : (
+											<div className="font-medium text-gray-900">
+												{device.deviceName}
+											</div>
+										)}
 									</td>
 									<td className="px-6 py-4 whitespace-nowrap">
 										<code className="text-xs bg-gray-100 px-2 py-1 rounded">
@@ -1089,7 +1142,26 @@ export default function DeviceManagementWorkspace() {
 										</code>
 									</td>
 									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-										{device.location}
+										{editing?.id === device.id ? (
+											<select
+												aria-label="Home"
+												value={editing.location}
+												onChange={(e) =>
+													setEditing({...editing, location: e.target.value})
+												}
+												className="px-2 py-1 border border-gray-300 rounded-md text-sm bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+												{!locations.some((l) => l.name === editing.location) && (
+													<option value={editing.location}>{editing.location}</option>
+												)}
+												{locations.map((loc) => (
+													<option key={loc.id} value={loc.name}>
+														{loc.name}
+													</option>
+												))}
+											</select>
+										) : (
+											device.location
+										)}
 									</td>
 									<td className="px-6 py-4 whitespace-nowrap">
 										<span
@@ -1121,7 +1193,34 @@ export default function DeviceManagementWorkspace() {
 											? new Date(device.lastUsedAt).toLocaleString()
 											: 'Never'}
 									</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2">
+									<td className="sticky right-0 bg-white px-6 py-4 whitespace-nowrap text-sm font-medium space-x-3">
+										{editing?.id === device.id ? (
+											<>
+												<button
+													onClick={handleSaveEdit}
+													disabled={savingEdit}
+													className="text-blue-600 hover:text-blue-900 disabled:opacity-50">
+													{savingEdit ? 'Saving…' : 'Save'}
+												</button>
+												<button
+													onClick={() => setEditing(null)}
+													className="text-gray-600 hover:text-gray-900">
+													Cancel
+												</button>
+											</>
+										) : (
+											<>
+												<button
+													onClick={() =>
+														setEditing({
+															id: device.id,
+															deviceName: device.deviceName,
+															location: device.location,
+														})
+													}
+													className="text-blue-600 hover:text-blue-900">
+													Edit
+												</button>
 										<button
 											onClick={() =>
 												handleToggleStatus(device.id, device.isActive)
@@ -1141,10 +1240,12 @@ export default function DeviceManagementWorkspace() {
 											</button>
 										)}
 										<button
-											onClick={() => handleDelete(device.id)}
+											onClick={() => handleDelete(device)}
 											className="text-red-600 hover:text-red-900">
 											Delete
 										</button>
+											</>
+										)}
 									</td>
 								</tr>
 							))
