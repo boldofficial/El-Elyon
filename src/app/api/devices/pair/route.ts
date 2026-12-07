@@ -17,9 +17,6 @@ import {AccessDeniedError, logAudit, requireAdminOrPrivilege} from '@/lib/db-hel
 import {getPairedDevice, setDeviceCookie} from '@/lib/device-session';
 import {generateDeviceSecret, hashDeviceSecret} from '@/lib/login-code';
 
-const DEVICE_TYPES = ['kiosk', 'mobile', 'desktop'] as const;
-type DeviceType = (typeof DEVICE_TYPES)[number];
-
 // Device IDs come from lib/device.ts ("device_" + 16 hex chars). Anything
 // else is ignored and a fresh ID is made instead.
 const DEVICE_ID_PATTERN = /^device_[0-9a-f]{16}$/;
@@ -43,7 +40,6 @@ export async function POST(request: Request) {
 		deviceId?: unknown;
 		deviceName?: unknown;
 		location?: unknown;
-		deviceType?: unknown;
 	};
 	try {
 		body = await request.json();
@@ -53,9 +49,6 @@ export async function POST(request: Request) {
 
 	const deviceName = typeof body.deviceName === 'string' ? body.deviceName.trim() : '';
 	const location = typeof body.location === 'string' ? body.location.trim() : '';
-	const deviceType = DEVICE_TYPES.includes(body.deviceType as DeviceType)
-		? (body.deviceType as DeviceType)
-		: 'kiosk';
 
 	if (!deviceName || deviceName.length > 255) {
 		return NextResponse.json({error: 'Give the device a name'}, {status: 400});
@@ -80,7 +73,9 @@ export async function POST(request: Request) {
 		deviceId,
 		deviceName,
 		location: knownLocation.name,
-		deviceType,
+		// Every facility device is a home's shared laptop (decided 2026-12-07);
+		// there is no type to choose.
+		deviceType: 'laptop',
 		secretHash: hashDeviceSecret(secret),
 		pairedBy: userId,
 		previousRowId: previous?.id ?? null,

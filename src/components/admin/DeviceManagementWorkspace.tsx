@@ -501,7 +501,6 @@ interface Device {
 	deviceId: string;
 	deviceName: string;
 	location: string;
-	deviceType: 'kiosk' | 'mobile' | 'desktop';
 	isActive: boolean;
 	isPaired: boolean;
 	pairedAt: string | null;
@@ -572,7 +571,6 @@ export default function DeviceManagementWorkspace() {
 					deviceId: browserDeviceId,
 					deviceName: formData.get('pairDeviceName'),
 					location: formData.get('pairLocation'),
-					deviceType: formData.get('pairDeviceType'),
 				}),
 			});
 			const data = await res.json();
@@ -661,7 +659,6 @@ export default function DeviceManagementWorkspace() {
 			deviceId: formData.get('deviceId') as string,
 			deviceName: deviceName,
 			location: location,
-			deviceType: formData.get('deviceType') as 'kiosk' | 'mobile' | 'desktop',
 			metadata: {
 				browser: formData.get('browser') as string,
 				os: formData.get('os') as string,
@@ -824,7 +821,7 @@ export default function DeviceManagementWorkspace() {
 								required
 								maxLength={255}
 								defaultValue={registeredRowForBrowser?.deviceName ?? ''}
-								placeholder="Front room tablet"
+								placeholder="Front room laptop"
 								className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
 							/>
 						</div>
@@ -848,16 +845,7 @@ export default function DeviceManagementWorkspace() {
 								))}
 							</select>
 						</div>
-						<div className="flex gap-3 flex-1 min-w-[12rem]">
-							<select
-								name="pairDeviceType"
-								aria-label="Device type"
-								defaultValue={registeredRowForBrowser?.deviceType ?? 'kiosk'}
-								className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white">
-								<option value="kiosk">Tablet / kiosk</option>
-								<option value="desktop">Desktop</option>
-								<option value="mobile">Phone</option>
-							</select>
+						<div className="flex gap-3">
 							<button
 								type="submit"
 								disabled={pairing}
@@ -960,23 +948,6 @@ export default function DeviceManagementWorkspace() {
 
 							<div>
 								<label
-									htmlFor="deviceType"
-									className="block text-sm font-medium text-gray-700 mb-1">
-									Device Type *
-								</label>
-								<select
-									id="deviceType"
-									name="deviceType"
-									required
-									className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-									<option value="kiosk">Kiosk</option>
-									<option value="desktop">Desktop</option>
-									<option value="mobile">Mobile</option>
-								</select>
-							</div>
-
-							<div>
-								<label
 									htmlFor="browser"
 									className="block text-sm font-medium text-gray-700 mb-1">
 									Browser
@@ -1068,9 +1039,6 @@ export default function DeviceManagementWorkspace() {
 								Location
 							</th>
 							<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-								Type
-							</th>
-							<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
 								Status
 							</th>
 							<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -1088,7 +1056,7 @@ export default function DeviceManagementWorkspace() {
 						{devices.length === 0 ? (
 							<tr>
 								<td
-									colSpan={8}
+									colSpan={7}
 									className="px-6 py-12 text-center text-gray-500">
 									No devices registered yet. Click &apos;Register Device&apos;
 									to add one.
@@ -1109,9 +1077,6 @@ export default function DeviceManagementWorkspace() {
 									</td>
 									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
 										{device.location}
-									</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-										{device.deviceType || 'desktop'}
 									</td>
 									<td className="px-6 py-4 whitespace-nowrap">
 										<span

@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 			);
 		}
 
-		const {deviceId, deviceName, location, deviceType, metadata, notes} =
+		const {deviceId, deviceName, location, metadata, notes} =
 			await req.json();
 
 		if (!deviceId || !deviceName || !location) {
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
 			deviceId,
 			deviceName,
 			location,
-			deviceType: deviceType || 'desktop',
+			deviceType: 'laptop', // every facility device is a home laptop
 			registeredBy: userId,
 			metadata,
 			notes,
