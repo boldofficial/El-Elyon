@@ -2004,6 +2004,86 @@ export const tasks = pgTable(
 	})
 );
 
+// Resident Appointments Table
+//
+// Replaces the paper appointment calendar: every outside appointment a
+// resident has (doctor, dentist, podiatry...) with its place, address and
+// purpose, kept as a year-long record. An appointment that does not happen as
+// planned is never erased. It is marked rescheduled / postponed / cancelled /
+// missed with a reason, and a reschedule creates a NEW row that points back
+// at the old one through `rescheduledFromId`, so the chain stays readable.
+//
+// `type` and `transport` are validated in lib/appointments.ts and
+// deliberately have no CHECK constraint, so the lists can grow without a
+// migration. Rows are never deleted.
+export const residentAppointments = pgTable(
+	'resident_appointments',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		residentId: uuid('resident_id')
+			.notNull()
+			.references(() => residents.id, {onDelete: 'cascade'}),
+		// Copied from the resident when created, for location scoping.
+		location: varchar('location', {length: 255}).notNull(),
+		appointmentDate: date('appointment_date', {mode: 'string'}).notNull(),
+		// "HH:MM"
+		appointmentTime: varchar('appointment_time', {length: 5}).notNull(),
+		type: varchar('type', {length: 40}).notNull(),
+		purpose: text('purpose').notNull(),
+		placeName: varchar('place_name', {length: 255}).notNull(),
+		address: text('address').notNull(),
+		phone: varchar('phone', {length: 40}),
+		// Clerk user id of the staff member taking the resident, once known.
+		escortStaffId: varchar('escort_staff_id', {length: 255}),
+		escortNameSnapshot: varchar('escort_name_snapshot', {length: 255}),
+		transport: varchar('transport', {length: 40}),
+		notes: text('notes'),
+		status: varchar('status', {length: 20}).notNull().default('scheduled'),
+		// Why it did not happen as planned (required for every status but
+		// scheduled and attended), and who called it off.
+		statusReason: text('status_reason'),
+		calledOffBy: varchar('called_off_by', {length: 20}),
+		// Short note after an attended visit; the paper after-visit summary
+		// stays on file.
+		outcomeNote: text('outcome_note'),
+		statusChangedAt: timestamp('status_changed_at'),
+		statusChangedBy: varchar('status_changed_by', {length: 255}),
+		statusChangedByNameSnapshot: varchar('status_changed_by_name_snapshot', {
+			length: 255
+		}),
+		rescheduledFromId: uuid('rescheduled_from_id').references(
+			(): AnyPgColumn => residentAppointments.id
+		),
+		// "Find a new date" task raised when an appointment is postponed.
+		followUpTaskId: uuid('follow_up_task_id').references(() => tasks.id),
+		createdBy: varchar('created_by', {length: 255}).notNull(),
+		createdByNameSnapshot: varchar('created_by_name_snapshot', {
+			length: 255
+		}).notNull(),
+		createdAt: timestamp('created_at').notNull().defaultNow(),
+		updatedAt: timestamp('updated_at'),
+		updatedBy: varchar('updated_by', {length: 255})
+	},
+	(table) => ({
+		locationDateIdx: index('resident_appointments_location_date_idx').on(
+			table.location,
+			table.appointmentDate
+		),
+		residentDateIdx: index('resident_appointments_resident_date_idx').on(
+			table.residentId,
+			table.appointmentDate
+		),
+		statusCheck: check(
+			'resident_appointments_status_check',
+			sql`${table.status} in ('scheduled', 'attended', 'rescheduled', 'postponed', 'cancelled', 'missed')`
+		),
+		calledOffByCheck: check(
+			'resident_appointments_called_off_by_check',
+			sql`${table.calledOffBy} is null or ${table.calledOffBy} in ('provider', 'home', 'resident', 'family', 'other')`
+		)
+	})
+);
+
 export const residentsRelations = relations(residents, ({many}) => ({
 	logs: many(residentLogs),
 	ispFiles: many(ispFiles),
