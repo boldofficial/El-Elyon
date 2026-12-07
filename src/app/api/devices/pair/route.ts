@@ -54,6 +54,23 @@ export async function POST(request: Request) {
 		return NextResponse.json({error: 'Give the device a name'}, {status: 400});
 	}
 
+	try {
+		return await pairThisDevice(userId, body.deviceId, deviceName, location);
+	} catch (error) {
+		console.error('Error pairing device:', error);
+		return NextResponse.json(
+			{error: 'Could not pair this device. Check the server log for details.'},
+			{status: 500}
+		);
+	}
+}
+
+async function pairThisDevice(
+	userId: string,
+	rawDeviceId: unknown,
+	deviceName: string,
+	location: string
+) {
 	const knownLocation = location
 		? await db.query.locations.findFirst({where: eq(locations.name, location)})
 		: undefined;
@@ -62,8 +79,8 @@ export async function POST(request: Request) {
 	}
 
 	const deviceId =
-		typeof body.deviceId === 'string' && DEVICE_ID_PATTERN.test(body.deviceId)
-			? body.deviceId
+		typeof rawDeviceId === 'string' && DEVICE_ID_PATTERN.test(rawDeviceId)
+			? rawDeviceId
 			: `device_${randomBytes(8).toString('hex')}`;
 
 	const previous = await getPairedDevice();

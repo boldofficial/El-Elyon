@@ -522,6 +522,17 @@ type ThisDevice =
 	| {paired: false}
 	| {paired: true; id: string; deviceName: string; location: string};
 
+// A server crash can come back with an empty body; reading it as JSON would
+// show "Unexpected end of JSON input" instead of the status.
+async function readJson(res: Response): Promise<any> {
+	const text = await res.text();
+	try {
+		return text ? JSON.parse(text) : {};
+	} catch {
+		return {};
+	}
+}
+
 export default function DeviceManagementWorkspace() {
 	const [showRegisterForm, setShowRegisterForm] = useState(false);
 	const [selectedLocation, setSelectedLocation] = useState<
@@ -573,8 +584,8 @@ export default function DeviceManagementWorkspace() {
 					location: formData.get('pairLocation'),
 				}),
 			});
-			const data = await res.json();
-			if (!res.ok) throw new Error(data.error || 'Failed to pair device');
+			const data = await readJson(res);
+			if (!res.ok) throw new Error(data.error || `Failed to pair device (error ${res.status})`);
 			toast.success(`This device is now paired as "${data.deviceName}"`);
 			setShowPairForm(false);
 			await Promise.all([fetchThisDevice(), fetchDevices()]);
@@ -594,8 +605,8 @@ export default function DeviceManagementWorkspace() {
 			return;
 		try {
 			const res = await fetch(`/api/devices/${device.id}/unpair`, {method: 'POST'});
-			const data = await res.json();
-			if (!res.ok) throw new Error(data.error || 'Failed to unpair device');
+			const data = await readJson(res);
+			if (!res.ok) throw new Error(data.error || `Failed to unpair device (error ${res.status})`);
 			toast.success(`"${device.deviceName}" unpaired`);
 			await Promise.all([fetchThisDevice(), fetchDevices()]);
 		} catch (error: any) {
@@ -608,13 +619,15 @@ export default function DeviceManagementWorkspace() {
 			const query = selectedLocation ? `?location=${selectedLocation}` : '';
 			const res = await fetch(`/api/devices${query}`);
 			if (!res.ok) {
-				throw new Error(`HTTP error! status: ${res.status}`);
+				const body = await readJson(res);
+				throw new Error(body.error || `error ${res.status}`);
 			}
 			const data: Device[] = await res.json();
 			setDevices(data);
 		} catch (error: any) {
 			console.error('Error fetching devices:', error);
-			toast.error('Failed to load devices.');
+			// Say why: an empty list here looks like every device was deleted.
+			toast.error(`Failed to load devices: ${error.message}`);
 			setDevices([]);
 		}
 	}, [selectedLocation]);
