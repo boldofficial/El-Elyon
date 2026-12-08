@@ -11,6 +11,8 @@ import ResidentDocuments from './ResidentDocuments';
 import CarbLogWorkspace from './CarbLogWorkspace';
 import GlucoseLogWorkspace from './GlucoseLogWorkspace';
 import TasksWorkspace from '../shared/TasksWorkspace';
+import ResidentAppointments from './ResidentAppointments';
+import ISPWorkspace from '../admin/ISPWorkspace';
 import {formatResidentDate} from '@/lib/resident-status';
 
 interface Resident {
@@ -58,6 +60,7 @@ type TabType =
 	| 'carb-log'
 	| 'blood-sugar'
 	| 'tasks'
+	| 'appointments'
 	| 'incidents'
 	| 'history'
 	| 'documents'
@@ -132,6 +135,7 @@ export default function CarePortalResidentDetails({
 			? [{id: 'blood-sugar' as TabType, label: 'Blood Sugar', icon: '🩸'}]
 			: []),
 		{id: 'tasks' as TabType, label: 'Tasks', icon: '📝'},
+		{id: 'appointments' as TabType, label: 'Appointments', icon: '📅'},
 		{id: 'incidents' as TabType, label: 'Incident Reports', icon: '⚠️'},
 		{id: 'history' as TabType, label: 'Log History', icon: '📜'},
 		{id: 'documents' as TabType, label: 'Documents', icon: '📁'},
@@ -305,6 +309,10 @@ export default function CarePortalResidentDetails({
 						/>
 					)}
 
+					{activeTab === 'appointments' && (
+						<ResidentAppointments residentId={resident.id} />
+					)}
+
 					{activeTab === 'incidents' && (
 						<div className="space-y-6">
 							{!showIncidentForm && (
@@ -345,8 +353,10 @@ export default function CarePortalResidentDetails({
 						<ResidentDocuments residentId={resident.id} />
 					)}
 
+					{/* Same ISP panel as Compliance and the admin resident page: admins
+					    and supervisors can fill, upload and activate; staff view and sign. */}
 					{activeTab === 'isp' && (
-						<ResidentDocuments residentId={resident.id} filterSource="isp" />
+						<ISPWorkspace residentId={resident.id} residentName={resident.name} />
 					)}
 
 					{activeTab === 'fire-evac' && (
