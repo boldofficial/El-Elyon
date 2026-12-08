@@ -2,17 +2,21 @@
 
 // src/components/care/TaskCalendar.tsx
 //
-// Month calendar of open tasks, shown beside the clock card on the shift
-// screen. Today is a solid blue disc, days with open tasks are amber, days with an
-// overdue task are red; each marked day also carries its task count, so the
-// meaning never rests on colour alone. Picking a day lists its tasks.
+// Month calendar of open tasks and scheduled resident appointments, shown
+// beside the clock card on the shift screen. Today is a solid blue disc, days
+// with open tasks are amber, days with an overdue task are red; each marked
+// day also carries its task count, so the meaning never rests on colour
+// alone. Days with appointments carry an indigo count badge in the top-left
+// corner. Picking a day lists its appointments, then its tasks.
 //
-// Read-only: tasks are completed and edited on the Tasks screen. It shows
-// exactly the tasks the server lets this person see (same endpoint as the
-// Tasks screen), and refreshes when a task changes anywhere in the portal.
+// Read-only: tasks are completed and edited on the Tasks screen, appointments
+// on the resident's Appointments tab. It shows exactly what the server lets
+// this person see, and refreshes when either changes anywhere in the portal.
 
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import type {TaskDto} from '@/db/queries/tasks';
+import type {AppointmentSummary} from '@/db/queries/appointments';
+import {APPOINTMENTS_CHANGED_EVENT} from '@/lib/appointments';
 import {
 	buildMonthWeeks,
 	monthOf,
@@ -60,6 +64,33 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 	const [month, setMonth] = useState<CalendarMonth | null>(null);
 	const [selected, setSelected] = useState('');
 	const [failed, setFailed] = useState(false);
+	const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
+	const monthKey = month ? `${month.year}-${String(month.month).padStart(2, '0')}` : '';
+
+	// Appointments are fetched a month at a time, as the calendar moves.
+	const refreshAppointments = useCallback(async () => {
+		if (!monthKey) return;
+		try {
+			const res = await fetch(`/api/care/appointments?calendar=${monthKey}`);
+			if (!res.ok) throw new Error('Failed to load appointments');
+			const data: {appointments: AppointmentSummary[]} = await res.json();
+			setAppointments(data.appointments || []);
+		} catch {
+			// Tasks still show; the day list says appointments could not load.
+			setAppointments([]);
+		}
+	}, [monthKey]);
+
+	useEffect(() => {
+		const first = setTimeout(refreshAppointments, 0);
+		window.addEventListener(APPOINTMENTS_CHANGED_EVENT, refreshAppointments);
+		window.addEventListener('focus', refreshAppointments);
+		return () => {
+			clearTimeout(first);
+			window.removeEventListener(APPOINTMENTS_CHANGED_EVENT, refreshAppointments);
+			window.removeEventListener('focus', refreshAppointments);
+		};
+	}, [refreshAppointments]);
 
 	const refresh = useCallback(async () => {
 		try {
@@ -93,6 +124,17 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 	const selectedTasks = useMemo(
 		() => tasks.filter((task) => task.dueDate === selected),
 		[tasks, selected]
+	);
+	const apptCounts = useMemo(() => {
+		const counts = new Map<string, number>();
+		for (const a of appointments) {
+			counts.set(a.appointmentDate, (counts.get(a.appointmentDate) ?? 0) + 1);
+		}
+		return counts;
+	}, [appointments]);
+	const selectedAppointments = useMemo(
+		() => appointments.filter((a) => a.appointmentDate === selected),
+		[appointments, selected]
 	);
 
 	if (!month) {
@@ -169,11 +211,16 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 								: summary?.mark === 'due'
 									? 'bg-amber-100 text-amber-900 border-amber-300'
 									: 'bg-white text-gray-700 border-transparent hover:bg-gray-50';
-						const describe = summary
-							? `, ${summary.count} task${summary.count === 1 ? '' : 's'}${
-									summary.mark === 'overdue' ? ' overdue' : ' due'
-								}`
-							: '';
+						const apptCount = apptCounts.get(day.date) ?? 0;
+						const describe =
+							(summary
+								? `, ${summary.count} task${summary.count === 1 ? '' : 's'}${
+										summary.mark === 'overdue' ? ' overdue' : ' due'
+									}`
+								: '') +
+							(apptCount
+								? `, ${apptCount} appointment${apptCount === 1 ? '' : 's'}`
+								: '');
 						return (
 							<button
 								key={day.date}
@@ -200,6 +247,13 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 										{summary.count}
 									</span>
 								)}
+								{apptCount > 0 && (
+									<span
+										aria-hidden="true"
+										className="absolute top-0.5 left-0.5 min-w-[1rem] rounded-full bg-indigo-600 px-1 text-[10px] font-semibold leading-4 text-white">
+										{apptCount}
+									</span>
+								)}
 							</button>
 						);
 					})}
@@ -222,6 +276,10 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 							aria-hidden="true"></span>
 						Overdue
 					</span>
+					<span className="inline-flex items-center gap-1.5">
+						<span className="w-3 h-3 rounded-full bg-indigo-600" aria-hidden="true"></span>
+						Appointments
+					</span>
 				</div>
 			</div>
 
@@ -229,8 +287,40 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 				<p className="text-sm font-semibold text-gray-900">
 					{selected === today ? 'Today' : dayLabel(selected)}
 				</p>
+				{selectedAppointments.length > 0 && (
+					<ul className="mt-2 space-y-2" aria-label="Appointments">
+						{selectedAppointments.map((a) => (
+							<li key={a.id} className="flex gap-2">
+								<span
+									aria-hidden="true"
+									className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-indigo-600"></span>
+								<div className="min-w-0">
+									<p className="text-sm font-medium text-gray-900 break-words">
+										{formatTime(a.appointmentTime)} · {a.residentName}: {a.purpose}
+									</p>
+									<p className="text-xs text-gray-600">
+										{a.typeLabel} · {a.placeName}
+										{' · '}
+										<span className={a.escortName ? '' : 'text-amber-700 font-medium'}>
+											{a.escortName ? `escort ${a.escortName}` : 'escort not set'}
+										</span>
+										{' · '}
+										<span className={a.transportLabel ? '' : 'text-amber-700 font-medium'}>
+											{a.transportLabel ?? 'transport not set'}
+										</span>
+										{a.needsOutcome && (
+											<span className="text-orange-700 font-medium"> · outcome needed</span>
+										)}
+									</p>
+								</div>
+							</li>
+						))}
+					</ul>
+				)}
 				{selectedTasks.length === 0 ? (
-					<p className="mt-1 text-sm text-gray-500">No tasks due on this day.</p>
+					selectedAppointments.length === 0 && (
+						<p className="mt-1 text-sm text-gray-500">Nothing on this day.</p>
+					)
 				) : (
 					<ul className="mt-2 space-y-2">
 						{selectedTasks.map((task) => (

@@ -7,6 +7,7 @@ import IncidentReportsList from "./IncidentReportsList";
 import IncidentReportForm from "./IncidentReportForm";
 import CarbLogWorkspace from "./CarbLogWorkspace";
 import GlucoseLogWorkspace from "./GlucoseLogWorkspace";
+import ResidentAppointments from "./ResidentAppointments";
 import { formatResidentDate } from "@/lib/resident-status";
 
 type Props = {
@@ -18,6 +19,7 @@ const ALL_TABS = [
   { key: "overview", label: "Overview" },
   { key: "logs", label: "Logs" },
   { key: "history", label: "Recent Activity" },
+  { key: "appointments", label: "Appointments" },
   { key: "isp", label: "ISP" },
   { key: "fire_evac", label: "Fire Evac" },
   { key: "incident_reports", label: "Incident Reports" },
@@ -121,6 +123,7 @@ export default function ResidentCase({ residentId, onBack }: Props) {
         {tab === "overview" && <OverviewTab resident={resident} />}
         {tab === "logs" && <LogsTab residentId={residentId} />}
         {tab === "history" && <ResidentActivityHistory residentId={residentId} />}
+        {tab === "appointments" && <ResidentAppointments residentId={residentId} />}
         {tab === "isp" && <ISPTab residentId={residentId} />}
         {tab === "fire_evac" && <FireEvacTab residentId={residentId} residentName={resident.name} />}
         {tab === "incident_reports" && (

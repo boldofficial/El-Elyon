@@ -19,6 +19,7 @@ import {
 	type GlucoseUnit,
 } from '@/lib/blood-glucose';
 import type {TaskDto} from '@/db/queries/tasks';
+import type {AppointmentSummary} from '@/db/queries/appointments';
 
 interface PendingIspAck {
 	ispFileId: string;
@@ -116,6 +117,9 @@ export default function DashboardNotifications() {
 	// Overdue tasks are not listed here: they have their own banner at the top
 	// of the portal (OverdueTasksBanner).
 	const [tasksDueToday, setTasksDueToday] = useState<TaskDto[]>([]);
+	// Appointments are quiet feed items only: no banner (decision 5).
+	const [apptsComingUp, setApptsComingUp] = useState<AppointmentSummary[]>([]);
+	const [apptsNeedingOutcome, setApptsNeedingOutcome] = useState<AppointmentSummary[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [acking, setAcking] = useState<string | null>(null);
 	const [viewingIsp, setViewingIsp] = useState<PendingIspAck | null>(null);
@@ -131,6 +135,8 @@ export default function DashboardNotifications() {
 			setCarbReminders(data.carbLogReminders || []);
 			setGlucose({...EMPTY_GLUCOSE, ...(data.glucoseReminders || {})});
 			setTasksDueToday(data.tasksDueToday || []);
+			setApptsComingUp(data.appointmentsComingUp || []);
+			setApptsNeedingOutcome(data.appointmentsNeedingOutcome || []);
 		} catch (error) {
 			console.error('Error loading dashboard notifications:', error);
 		} finally {
@@ -208,7 +214,12 @@ export default function DashboardNotifications() {
 		carbMissed.length +
 		urgentReminders.length;
 	const todayCount =
-		tasksDueToday.length + glucoseOpen.length + carbOpen.length + routineReminders.length;
+		tasksDueToday.length +
+		apptsComingUp.length +
+		apptsNeedingOutcome.length +
+		glucoseOpen.length +
+		carbOpen.length +
+		routineReminders.length;
 	const readCount = pendingIspAcks.length + unreadMemos.length;
 
 	if (nowCount + todayCount + readCount === 0) {
@@ -335,6 +346,12 @@ export default function DashboardNotifications() {
 							{task.assignedName ? ` · for ${task.assignedName}` : ' · anyone on shift'}
 							<span className="text-gray-500"> · see Tasks in the menu</span>
 						</Row>
+					))}
+					{apptsComingUp.map((a) => (
+						<AppointmentRow key={`appt-${a.id}`} appointment={a} />
+					))}
+					{apptsNeedingOutcome.map((a) => (
+						<AppointmentRow key={`appt-${a.id}`} appointment={a} />
 					))}
 					{scheduledRows(glucoseOpen, '🩸 Blood sugar', 'Blood Sugar')}
 					{scheduledRows(carbOpen, '🍞 Carb log', 'Carb Log')}
@@ -503,5 +520,45 @@ function Row({
 			</p>
 			<p className="text-sm text-gray-600 mt-0.5">{children}</p>
 		</li>
+	);
+}
+
+/**
+ * One resident appointment in the feed. Coming up today or tomorrow, it says
+ * plainly when escort or transport is still missing so the shift sorts it
+ * before the day. Past its day with nothing recorded, it asks for the outcome.
+ */
+function AppointmentRow({appointment: a}: {appointment: AppointmentSummary}) {
+	const when =
+		a.day === 'today'
+			? 'Today'
+			: a.day === 'tomorrow'
+				? 'Tomorrow'
+				: new Date(`${a.appointmentDate}T00:00:00`).toLocaleDateString(undefined, {
+						weekday: 'short',
+						month: 'short',
+						day: 'numeric',
+					});
+	const [h, m] = a.appointmentTime.split(':').map(Number);
+	const time = new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, {
+		hour: 'numeric',
+		minute: '2-digit',
+	});
+	const missing = [!a.escortName && 'escort', !a.transportLabel && 'transport'].filter(Boolean);
+	return (
+		<Row
+			source={a.needsOutcome ? '📅 Appointment · outcome needed' : '📅 Appointment'}
+			title={a.residentName}
+			meta={a.location}
+			accent={a.needsOutcome ? 'border-gray-400' : 'border-indigo-400'}>
+			{when} at {time} · {a.placeName} · {a.purpose}
+			{!a.needsOutcome && missing.length > 0 && (
+				<span className="text-amber-700 font-medium"> · {missing.join(' and ')} not set</span>
+			)}
+			<span className="text-gray-500">
+				{' '}
+				· {a.needsOutcome ? 'record what happened on' : 'see'} the resident&apos;s Appointments tab
+			</span>
+		</Row>
 	);
 }
