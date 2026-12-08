@@ -1,8 +1,9 @@
 import {db} from '../index';
-import {guardians, ispFiles, ispSignatures, locations, residents} from '../schema';
+import {guardians, ispFiles, ispSignatures, locations, residentAppointments, residents} from '../schema';
 import {and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql} from 'drizzle-orm';
 import {logAudit, requireCareAccess, residentInScope} from '@/lib/db-helpers';
 import {ispCopyForNewVersion, ispDaneAfhDef, ispFinalizeProblems, ispParticipants} from '@/lib/forms/isp-dane-afh';
+import {applyVisitsToIspHealth, ISP_VISIT_TYPES} from '@/lib/forms/isp-health-from-visits';
 import {CURRENT_ISP_FORM, getFormDef} from '@/lib/forms/registry';
 import {computeContentHash, contentIntegrity} from '@/lib/forms/hash';
 import {FormValidationError, getText, normalizeFormData, type FormData} from '@/lib/forms/types';
@@ -142,7 +143,25 @@ export async function ispPrefill(clerkUserId: string, residentId: string) {
 	};
 	if (resident.caseManagerName) header.irisConsultant = resident.caseManagerName;
 
-	const blank = normalizeFormData(ispDaneAfhDef, {header, participants: {people}});
+	// Attended primary care / dental / vision visits fill the Health section's
+	// exam dates and providers, on a blank plan and on a review alike.
+	const visits = await db
+		.select({
+			type: residentAppointments.type,
+			status: residentAppointments.status,
+			appointmentDate: residentAppointments.appointmentDate,
+			placeName: residentAppointments.placeName
+		})
+		.from(residentAppointments)
+		.where(
+			and(
+				eq(residentAppointments.residentId, residentId),
+				eq(residentAppointments.status, 'attended'),
+				inArray(residentAppointments.type, ISP_VISIT_TYPES)
+			)
+		);
+
+	const blank = applyVisitsToIspHealth(normalizeFormData(ispDaneAfhDef, {header, participants: {people}}), visits);
 
 	// Latest finalized in-app plan (active first) to start a review from.
 	const [source] = await db
@@ -156,7 +175,11 @@ export async function ispPrefill(clerkUserId: string, residentId: string) {
 		blank,
 		fromCurrent:
 			source && source.formKey === CURRENT_ISP_FORM.key
-				? {sourceId: source.id, sourceLabel: source.versionLabel, data: ispCopyForNewVersion(source.formData as FormData)}
+				? {
+						sourceId: source.id,
+						sourceLabel: source.versionLabel,
+						data: applyVisitsToIspHealth(ispCopyForNewVersion(source.formData as FormData), visits)
+					}
 				: null
 	};
 }

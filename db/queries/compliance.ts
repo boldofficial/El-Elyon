@@ -13,6 +13,7 @@ import {requireCareAccess, getUserRoleDoc} from '@/lib/db-helpers';
 import {activeResidentsOnly} from '@/lib/resident-status-sql';
 import {findLatestFinalFireEvac} from './fire-evac';
 import {fireEvacAnchorDate, fireEvacDueDate, fireEvacDueState} from '@/lib/fire-evac-status';
+import {describeNoActiveIsp} from '@/lib/isp-compliance-row';
 
 // Internal: List residents still placed at the facility (no auth).
 //
@@ -84,16 +85,23 @@ export async function getComplianceOverview(clerkUserId: string) {
 				residentId: resident.id,
 				residentName: resident.name,
 			});
-		} else if (ispFilesList.length === 0) {
+		} else {
+			// No plan in force. The resident must still get a row: "Manage ISP"
+			// on it is the only way into the ISP editor, so leaving out residents
+			// whose plans are all drafts (an in-app plan started but not yet
+			// activated) or all archived made that work impossible to reopen.
+			// Without an active plan they are out of compliance either way, so the
+			// row stays overdue, like "No ISP on file".
+			const {description, lastAction} = describeNoActiveIsp(ispFilesList);
 			items.push({
 				id: `isp-${resident.id}`,
 				location: resident.location,
 				type: 'isp',
 				itemName: `ISP - ${resident.name}`,
-				description: 'No ISP on file',
+				description,
 				dueDate: Date.now(),
 				status: 'overdue',
-				lastAction: 'Never uploaded',
+				lastAction,
 				residentId: resident.id,
 				residentName: resident.name,
 			});

@@ -63,7 +63,8 @@ interface UserRole {
 interface ISPWorkspaceProps {
   residentId: string;
   residentName: string;
-  onClose: () => void;
+  /** Given when shown in a modal (Compliance); left out on the resident's ISP tab. */
+  onClose?: () => void;
 }
 
 export default function ISPWorkspace({ residentId, residentName, onClose }: ISPWorkspaceProps) {
@@ -380,7 +381,9 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
   }
 
   return (
-    <div className="flex flex-col gap-6 h-full max-h-[80vh] overflow-hidden">
+    // In a modal (onClose given) the panel scrolls inside 80vh; on the
+    // resident's ISP tab it flows with the page instead.
+    <div className={`flex flex-col gap-6 ${onClose ? "h-full max-h-[80vh] overflow-hidden" : ""}`}>
       {/* Header */}
       <div className="flex items-start justify-between border-b pb-4">
         <div>
@@ -394,19 +397,22 @@ export default function ISPWorkspace({ residentId, residentName, onClose }: ISPW
                     {startingPlan ? 'Starting…' : 'Fill ISP in app'}
                 </button>
             )}
-            {!showUploadForm && !editingISP && (
+            {/* Upload is admin/supervisor only on the server too. */}
+            {canEdit && !showUploadForm && !editingISP && (
                 <button
                     onClick={() => setShowUploadForm(true)}
-                    className={canEdit ? btnSecondary : btnPrimary}
+                    className={btnSecondary}
                 >
                     <Upload className="mr-2 h-4 w-4" />
                     Upload New ISP
                 </button>
             )}
-          <button onClick={onClose} className="rounded-full p-1.5 hover:bg-gray-100 transition-colors">
-            <X className="h-4 w-4" />
-            <span className="sr-only">Close</span>
-          </button>
+          {onClose && (
+            <button onClick={onClose} className="rounded-full p-1.5 hover:bg-gray-100 transition-colors">
+              <X className="h-4 w-4" />
+              <span className="sr-only">Close</span>
+            </button>
+          )}
         </div>
       </div>
 
