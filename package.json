@@ -21,7 +21,7 @@
 		"test:query-helpers": "tsx --test db/query-helpers.test.ts",
 		"test:resident-status": "tsx --test lib/resident-status.test.ts",
 		"test:blood-glucose": "tsx --test lib/blood-glucose.test.ts lib/log-period.test.ts lib/custom-log-schedule.test.ts src/components/care/printGlucoseLogSheet.test.ts",
-		"test:isp-forms": "tsx --test lib/forms/forms.test.ts lib/fire-evac-status.test.ts lib/signing.test.ts src/components/forms/printForm.test.ts",
+		"test:isp-forms": "tsx --test lib/forms/isp-health-from-visits.test.ts lib/isp-compliance-row.test.ts lib/forms/forms.test.ts lib/fire-evac-status.test.ts lib/signing.test.ts src/components/forms/printForm.test.ts",
 		"test:appointments": "tsx --test lib/appointments.test.ts src/components/care/printAppointmentsReport.test.ts",
 		"water-temperature:cutover-report": "tsx scripts/water-temperature-rollout-check.ts pre-cutover",
 		"water-temperature:post-deploy-check": "tsx scripts/water-temperature-rollout-check.ts post-deploy",
