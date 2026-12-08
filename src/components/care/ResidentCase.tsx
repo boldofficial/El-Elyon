@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
-import FireEvacManagement from "../admin/FireEvacManagement";
-import ISPWorkspace from "../admin/ISPWorkspace";
+import ResidentPlansTab from "./ResidentPlansTab";
 import ResidentDocuments from "./ResidentDocuments";
 import ResidentActivityHistory from "./ResidentActivityHistory";
 import IncidentReportsList from "./IncidentReportsList";
@@ -124,8 +123,9 @@ export default function ResidentCase({ residentId, onBack }: Props) {
         {tab === "logs" && <LogsTab residentId={residentId} />}
         {tab === "history" && <ResidentActivityHistory residentId={residentId} />}
         {tab === "appointments" && <ResidentAppointments residentId={residentId} />}
-        {tab === "isp" && <ISPWorkspace residentId={residentId} residentName={resident.name} />}
-        {tab === "fire_evac" && <FireEvacTab residentId={residentId} residentName={resident.name} />}
+        {/* Staff (incl. the kiosk): finished plans, read-only. Admins/supervisors: editors. */}
+        {tab === "isp" && <ResidentPlansTab plan="isp" residentId={residentId} residentName={resident.name} />}
+        {tab === "fire_evac" && <ResidentPlansTab plan="fire_evac" residentId={residentId} residentName={resident.name} />}
         {tab === "incident_reports" && (
           <IncidentReportsTab 
             residentId={residentId} 
@@ -290,10 +290,6 @@ function LogsTab({ residentId }: { residentId: string }) {
 // ============================================================================
 // OTHER TABS
 // ============================================================================
-
-function FireEvacTab({ residentId, residentName }: { residentId: string; residentName: string }) {
-  return <FireEvacManagement residentId={residentId} residentName={residentName} />;
-}
 
 // function DocumentsTab removed in favor of ResidentDocumentsWorkspace
 

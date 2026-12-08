@@ -12,7 +12,7 @@ import CarbLogWorkspace from './CarbLogWorkspace';
 import GlucoseLogWorkspace from './GlucoseLogWorkspace';
 import TasksWorkspace from '../shared/TasksWorkspace';
 import ResidentAppointments from './ResidentAppointments';
-import ISPWorkspace from '../admin/ISPWorkspace';
+import ResidentPlansTab from './ResidentPlansTab';
 import {formatResidentDate} from '@/lib/resident-status';
 
 interface Resident {
@@ -353,14 +353,13 @@ export default function CarePortalResidentDetails({
 						<ResidentDocuments residentId={resident.id} />
 					)}
 
-					{/* Same ISP panel as Compliance and the admin resident page: admins
-					    and supervisors can fill, upload and activate; staff view and sign. */}
+					{/* Staff: finished plans, read-only. Admins/supervisors: editors. */}
 					{activeTab === 'isp' && (
-						<ISPWorkspace residentId={resident.id} residentName={resident.name} />
+						<ResidentPlansTab plan="isp" residentId={resident.id} residentName={resident.name} />
 					)}
 
 					{activeTab === 'fire-evac' && (
-						<ResidentDocuments residentId={resident.id} filterSource="fire_evac" />
+						<ResidentPlansTab plan="fire_evac" residentId={resident.id} residentName={resident.name} />
 					)}
 				</div>
 			</div>
