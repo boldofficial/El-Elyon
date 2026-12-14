@@ -17,7 +17,11 @@ export const LIFE_SAFETY_OUTCOMES = ["pass", "fail"] as const;
 // 'scheduled' is the semiannual pair (sequence 1 = semi-annual, 2 = annual).
 // 'admission' is the placement drill owed to each newly admitted resident,
 // identified by that resident rather than by a sequence slot.
-export const FIRE_DRILL_TYPES = ["scheduled", "admission"] as const;
+// 'lower_level' is a drill for the residents who live on the lower level
+// (basement). Same sheet as the scheduled drills, but kept as its own record:
+// any number per year, no sequence slot, and it never counts toward the
+// semiannual cadence.
+export const FIRE_DRILL_TYPES = ["scheduled", "admission", "lower_level"] as const;
 
 // Admission/placement drill sheet: "To be completed within 3 days after
 // placement/admission."
@@ -152,10 +156,13 @@ export const fireDrillParticipantInputSchema = z
       });
     }
 
-    if (!hasMinutes && !hasMeaningfulText(participant.comment)) {
+    // Every resident result needs a comment, timed or not. Older rows saved
+    // before this rule may still have none; that is why the database CHECK
+    // only demands one when no time was recorded.
+    if (!hasMeaningfulText(participant.comment)) {
       context.addIssue({
         code: "custom",
-        message: "A comment is required when no gathering time was recorded",
+        message: "A comment is required for every resident result",
         path: ["comment"],
       });
     }
@@ -204,6 +211,21 @@ export const fireDrillReportInputSchema = z
         context.addIssue({
           code: "custom",
           message: "Scheduled drills must not name an admission resident",
+          path: ["admissionResidentId"],
+        });
+      }
+    } else if (report.drillType === "lower_level") {
+      if (report.sequence !== null) {
+        context.addIssue({
+          code: "custom",
+          message: "Lower level drills do not use a sequence slot",
+          path: ["sequence"],
+        });
+      }
+      if (report.admissionResidentId !== null) {
+        context.addIssue({
+          code: "custom",
+          message: "Lower level drills must not name an admission resident",
           path: ["admissionResidentId"],
         });
       }

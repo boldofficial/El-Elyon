@@ -13,6 +13,7 @@ import {
 	formatLocalFireDrillDate,
 	formatLocalFireDrillTime,
 	isOpenAdmissionState,
+	lowerLevelReports,
 	moveParticipant,
 	participantDraftsFromReport,
 	preserveUnavailableRosterSnapshots,
@@ -31,7 +32,7 @@ import {
 	lifeSafetyErrorMessage,
 	readLifeSafetyResponse,
 } from './lifeSafetyWorkspace';
-import {printAdmissionDrillReport, printFireDrillReport} from './printLifeSafetyReports';
+import {printAdmissionDrillReport, printFireDrillReport, printLowerLevelDrillReport} from './printLifeSafetyReports';
 import {ADMISSION_DRILL_DEADLINE_DAYS, ADMISSION_DRILL_TRACKING_START, toLocalDate} from '@/lib/life-safety-reporting';
 
 type LocationOption = {id: string; name: string};
@@ -484,6 +485,31 @@ export default function FireDrillWorkspace() {
 		}
 	}
 
+	async function printLowerLevelSheet(report: FireDrillReportRecord) {
+		if (!selectedLocation || printing) return;
+		setPrinting(true);
+		try {
+			await printLowerLevelDrillReport({
+				houseName: selectedLocation.name,
+				year: report.reportYear,
+				drillDate: report.drillDate,
+				drillTime: report.drillTime,
+				staffNames: report.staffNames,
+				participants: report.participants.map((participant) => ({
+					residentNameSnapshot: participant.residentNameSnapshot,
+					durationMinutes: participant.durationMinutes,
+					durationSeconds: participant.durationSeconds,
+					comment: participant.comment,
+					position: participant.position,
+				})),
+			});
+		} catch (error) {
+			toast.error(lifeSafetyErrorMessage(error, 'Could not open the lower level drill sheet'));
+		} finally {
+			setPrinting(false);
+		}
+	}
+
 	if (locationsState === 'loading') {
 		return <StatusPanel title="Loading houses…" detail="Checking your authorized fire-drill locations." />;
 	}
@@ -561,6 +587,17 @@ export default function FireDrillWorkspace() {
 					onRecord={(residentId) => openEditor('admission', undefined, residentId)}
 					onCorrect={(report) => openEditor('admission', report)}
 					onPrint={(report) => void printAdmissionSheet(report)}
+				/>
+			)}
+
+			{recordsState === 'ready' && (
+				<LowerLevelDrillPanel
+					reports={lowerLevelReports(reports)}
+					year={year}
+					printing={printing}
+					onRecord={() => openEditor('lower_level')}
+					onCorrect={(report) => openEditor('lower_level', report)}
+					onPrint={(report) => void printLowerLevelSheet(report)}
 				/>
 			)}
 
@@ -751,6 +788,9 @@ function FireDrillEditor(props: {
 								<p className="mt-1 text-xs text-gray-500">Must be completed within {ADMISSION_DRILL_DEADLINE_DAYS} days after placement. Other residents who took part can be added below.</p>
 							</div>
 						)}
+						{option.drillType === 'lower_level' && (
+							<p className="self-end text-xs text-gray-500">For residents living on the lower level (basement). Recorded separately from the semi-annual and annual drills.</p>
+						)}
 					</fieldset>
 
 					<fieldset className="grid gap-4 sm:grid-cols-2">
@@ -870,8 +910,8 @@ function FireDrillEditor(props: {
 											</div>
 										</div>
 										<div className="mt-3">
-											<label htmlFor={`fire-drill-comment-${participant.key}`} className="mb-1 block text-xs font-medium text-gray-700">Comments {participant.durationMinutes === '' && participant.durationSeconds === '' ? '(required when no time is recorded)' : '(optional)'}</label>
-											<textarea id={`fire-drill-comment-${participant.key}`} rows={2} maxLength={2000} className={inputClass} value={participant.comment} onChange={(event) => props.onUpdateParticipant(index, {comment: event.target.value})} />
+											<label htmlFor={`fire-drill-comment-${participant.key}`} className="mb-1 block text-xs font-medium text-gray-700">Comments (required{participant.durationMinutes === '' && participant.durationSeconds === '' ? ': explain why no time was recorded' : ''})</label>
+											<textarea id={`fire-drill-comment-${participant.key}`} rows={2} maxLength={2000} required className={inputClass} value={participant.comment} onChange={(event) => props.onUpdateParticipant(index, {comment: event.target.value})} />
 										</div>
 									</article>
 								))}
@@ -967,6 +1007,50 @@ function AdmissionDrillPanel({rows, reports, year, printing, onRecord, onCorrect
 						</ul>
 					)}
 				</div>
+			</div>
+		</section>
+	);
+}
+
+function LowerLevelDrillPanel({reports, year, printing, onRecord, onCorrect, onPrint}: {
+	reports: FireDrillReportRecord[];
+	year: number;
+	printing: boolean;
+	onRecord: () => void;
+	onCorrect: (report: FireDrillReportRecord) => void;
+	onPrint: (report: FireDrillReportRecord) => void;
+}) {
+	return (
+		<section className="rounded-lg border border-gray-200 bg-white shadow-sm" aria-labelledby="lower-level-drill-heading">
+			<div className="flex flex-col gap-3 border-b border-gray-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+				<div>
+					<h3 id="lower-level-drill-heading" className="font-semibold text-gray-900">Lower level drills</h3>
+					<p className="mt-1 text-sm text-gray-600">Drills for residents living on the lower level (basement). Same sheet as the other drills, kept as a separate record.</p>
+				</div>
+				<button type="button" onClick={onRecord} className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50">
+					+ Record lower level drill
+				</button>
+			</div>
+			<div className="p-4">
+				<h4 className="text-sm font-semibold text-gray-900">Recorded in {year} ({reports.length})</h4>
+				{reports.length === 0 ? (
+					<p className="mt-2 text-sm text-gray-600">No lower level drills are recorded for this reporting year.</p>
+				) : (
+					<ul className="mt-2 divide-y divide-gray-100 rounded-md border border-gray-200">
+						{reports.map((report) => (
+							<li key={report.id} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+								<div>
+									<p className="font-medium text-gray-900">{formatLocalFireDrillDate(report.drillDate)} · {formatLocalFireDrillTime(report.drillTime)}</p>
+									<p className="text-xs text-gray-600">{report.participants.map((participant) => participant.residentNameSnapshot).join(', ')} · staff: {report.staffNames.join(', ')}</p>
+								</div>
+								<div className="flex items-center gap-2">
+									<button type="button" onClick={() => onPrint(report)} disabled={printing} className="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-50 disabled:text-gray-400">Print sheet</button>
+									<button type="button" onClick={() => onCorrect(report)} className="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-50">Correct</button>
+								</div>
+							</li>
+						))}
+					</ul>
+				)}
 			</div>
 		</section>
 	);

@@ -5,6 +5,7 @@ import {
 	FIRE_DRILL_SLOTS,
 	admissionReports,
 	buildAdmissionDrillRows,
+	lowerLevelReports,
 	drillTypeKeyForReport,
 	moveParticipant,
 	preserveUnavailableRosterSnapshots,
@@ -26,15 +27,28 @@ test('the reporting workspace exposes exactly the semi-annual and annual sequenc
 	assert.equal(reportForSequence([annual], 2), annual);
 });
 
-test('the drill-type dropdown maps onto the scheduled slots plus admission', () => {
+test('the drill-type dropdown maps onto the scheduled slots plus admission and lower level', () => {
 	assert.deepEqual(DRILL_TYPE_OPTIONS.map((option) => [option.key, option.drillType, option.sequence]), [
 		['semi_annual', 'scheduled', 1],
 		['annual', 'scheduled', 2],
 		['admission', 'admission', null],
+		['lower_level', 'lower_level', null],
 	]);
 	assert.equal(drillTypeKeyForReport(report({sequence: 1})), 'semi_annual');
 	assert.equal(drillTypeKeyForReport(report({sequence: 2})), 'annual');
 	assert.equal(drillTypeKeyForReport(report({drillType: 'admission', sequence: null})), 'admission');
+	assert.equal(drillTypeKeyForReport(report({drillType: 'lower_level', sequence: null})), 'lower_level');
+});
+
+test('lower level drills are their own list: never a scheduled slot, never an admission drill', () => {
+	const later = report({id: 'later', drillType: 'lower_level', sequence: null, drillDate: '2026-08-01'});
+	const earlier = report({id: 'earlier', drillType: 'lower_level', sequence: null, drillDate: '2026-02-01'});
+	const voided = report({id: 'v', drillType: 'lower_level', sequence: null, voidedAt: '2026-03-01T00:00:00Z'});
+	const semi = report({sequence: 1});
+	const all = [later, voided, semi, earlier];
+	assert.equal(reportForSequence(all, 1), semi);
+	assert.deepEqual(admissionReports(all), []);
+	assert.deepEqual(lowerLevelReports(all).map((entry) => entry.id), ['earlier', 'later']);
 });
 
 test('admission drills never occupy a scheduled slot and list in date order', () => {
@@ -79,7 +93,9 @@ test('participant validation preserves order and requires a comment for a missin
 	assert.deepEqual(result.participants.map((participant) => [participant.position, participant.residentNameSnapshot]), [[0, 'Alpha'], [1, 'Bravo']]);
 
 	const noTime = validateParticipantDrafts([draft({durationMinutes: '', durationSeconds: '', comment: ''})]);
-	assert.match(noTime.errors.join(' '), /explain why no gathering time/i);
+	assert.match(noTime.errors.join(' '), /explain(ing)? why no gathering time/i);
+	const timedNoComment = validateParticipantDrafts([draft({comment: '  '})]);
+	assert.match(timedNoComment.errors.join(' '), /add a comment/i);
 	const explained = validateParticipantDrafts([draft({durationMinutes: '', durationSeconds: '', comment: 'Resident was already at the gathering place.'})]);
 	assert.deepEqual(explained.errors, []);
 	assert.equal(explained.participants[0]?.durationMinutes, null);
@@ -168,7 +184,7 @@ function draft(overrides: Partial<ParticipantDraft> = {}): ParticipantDraft {
 		participantSource: 'roster',
 		durationMinutes: '1',
 		durationSeconds: '5',
-		comment: '',
+		comment: 'Walked out calmly.',
 		...overrides,
 	};
 }

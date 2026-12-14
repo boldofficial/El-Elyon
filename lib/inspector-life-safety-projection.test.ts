@@ -25,6 +25,24 @@ test('inspector location resolution fails closed for missing or ambiguous active
 	);
 });
 
+test('projection carries lower level drills as their own type', () => {
+	const data = projectInspectorLifeSafetyData({
+		location: {id: 'location-1', name: 'House A'},
+		inspections: [],
+		fireDrills: [{
+			id: 'report-1', locationId: 'location-1', createdBy: 'clerk-1', version: 1,
+			reportYear: 2026, drillType: 'lower_level', sequence: null, admissionResidentId: null,
+			admissionResidentNameSnapshot: null, drillDate: '2026-10-14', drillTime: '19:45:00', staffNames: ['Morgan'],
+		}],
+		participants: [],
+		legacySmokeChecks: [],
+		legacyFireDrills: [],
+	});
+	assert.equal(data.fireDrills[0]!.drillType, 'lower_level');
+	assert.equal(data.fireDrills[0]!.sequence, null);
+	assert.equal(data.fireDrills[0]!.admissionResidentName, null);
+});
+
 test('projection allowlists recorded facts and strips identifiers and mutation metadata', () => {
 	const data = projectInspectorLifeSafetyData({
 		location: {id: 'location-secret', name: 'House A'},

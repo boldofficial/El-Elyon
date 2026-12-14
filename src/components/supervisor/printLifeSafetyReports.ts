@@ -58,6 +58,17 @@ export interface PrintableAdmissionDrillReport {
 	participants: PrintableFireDrillParticipant[];
 }
 
+// One sheet per lower level (basement) drill. Same columns as the scheduled
+// drill sheet, printed on its own because it is recorded separately.
+export interface PrintableLowerLevelDrillReport {
+	houseName: string;
+	year: number;
+	drillDate: string;
+	drillTime: string;
+	staffNames: string[];
+	participants: PrintableFireDrillParticipant[];
+}
+
 export function buildAnnualInspectionPrintHtml(report: PrintableAnnualInspectionReport): string {
 	validateAnnualInspectionReport(report);
 	const entries = new Map(
@@ -165,6 +176,42 @@ export function buildAdmissionDrillPrintHtml(report: PrintableAdmissionDrillRepo
 		styles: fireDrillStyles,
 		body: pages.join('')
 	});
+}
+
+export function buildLowerLevelDrillPrintHtml(report: PrintableLowerLevelDrillReport): string {
+	validateBase(report.houseName, report.year);
+	const section: PrintableFireDrillSection = {
+		sequence: 1,
+		drillDate: report.drillDate,
+		drillTime: report.drillTime,
+		staffNames: report.staffNames,
+		participants: report.participants
+	};
+	validateFireDrillSection(section);
+	const chunks = chunk(report.participants, 4);
+	const pages = (chunks.length > 0 ? chunks : [[]]).map((participants, index) =>
+		`<main class="drill-page admission-page">
+			${brandHeader()}
+			<h1>FIRE DRILL REPORT<br />LOWER LEVEL DRILL</h1>
+			<div class="drill-meta"><strong>House:</strong> ${escapePrintHtml(report.houseName)} <strong>Year:</strong> ${escapePrintHtml(report.year)}</div>
+			${fireDrillSection(1, section, participants, index > 0, 'LOWER LEVEL DRILL')}
+		</main>`
+	);
+
+	return documentShell({
+		title: `Lower Level Drill Report — ${report.houseName} — ${report.drillDate}`,
+		orientation: 'landscape',
+		bodyClass: 'fire-drill-document',
+		styles: fireDrillStyles,
+		body: pages.join('')
+	});
+}
+
+export function printLowerLevelDrillReport(
+	report: PrintableLowerLevelDrillReport,
+	options?: PrintDocumentOptions
+): Promise<boolean> {
+	return printDocument(buildLowerLevelDrillPrintHtml(report), options);
 }
 
 export function printAdmissionDrillReport(

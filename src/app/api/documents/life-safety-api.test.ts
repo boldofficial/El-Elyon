@@ -45,7 +45,7 @@ const report = {
 		participantSource: 'roster' as const,
 		durationMinutes: 0,
 		durationSeconds: 42,
-		comment: null,
+		comment: 'Walked out calmly.',
 		position: 0,
 	}],
 };
