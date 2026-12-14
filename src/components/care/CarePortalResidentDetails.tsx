@@ -11,6 +11,8 @@ import ResidentDocuments from './ResidentDocuments';
 import CarbLogWorkspace from './CarbLogWorkspace';
 import GlucoseLogWorkspace from './GlucoseLogWorkspace';
 import TasksWorkspace from '../shared/TasksWorkspace';
+import ResidentAppointments from './ResidentAppointments';
+import ResidentPlansTab from './ResidentPlansTab';
 import {formatResidentDate} from '@/lib/resident-status';
 
 interface Resident {
@@ -58,11 +60,14 @@ type TabType =
 	| 'carb-log'
 	| 'blood-sugar'
 	| 'tasks'
+	| 'appointments'
 	| 'incidents'
 	| 'history'
 	| 'documents'
 	| 'isp'
 	| 'fire-evac';
+
+type Tab = {id: TabType; label: string; icon: string};
 
 function formatImportantRelationships(value?: string) {
 	if (!value?.trim()) return '';
@@ -122,22 +127,45 @@ export default function CarePortalResidentDetails({
 		fetchFullResidentDetails();
 	}, [initialResident.id]);
 
-	const tabs = [
-		{id: 'log' as TabType, label: 'Activity Log', icon: '📋'},
-		// Only residents opted in by an admin/supervisor get the carb log tab.
-		...(resident.carbTrackingEnabled
-			? [{id: 'carb-log' as TabType, label: 'Carb Log', icon: '🍞'}]
-			: []),
-		...(resident.glucoseTrackingEnabled
-			? [{id: 'blood-sugar' as TabType, label: 'Blood Sugar', icon: '🩸'}]
-			: []),
-		{id: 'tasks' as TabType, label: 'Tasks', icon: '📝'},
-		{id: 'incidents' as TabType, label: 'Incident Reports', icon: '⚠️'},
-		{id: 'history' as TabType, label: 'Log History', icon: '📜'},
-		{id: 'documents' as TabType, label: 'Documents', icon: '📁'},
-		{id: 'isp' as TabType, label: 'ISP', icon: '📖'},
-		{id: 'fire-evac' as TabType, label: 'Fire Evac', icon: '🧯'},
+	// Sections are grouped so the list stays short to scan as more are added:
+	// a vertical side nav on laptops, a grouped dropdown on narrow screens.
+	const tabGroups: {heading: string; tabs: Tab[]}[] = [
+		{
+			heading: "Today's shift",
+			tabs: [
+				{id: 'log', label: 'Activity Log', icon: '📋'},
+				// Only residents opted in by an admin/supervisor get these logs.
+				...(resident.carbTrackingEnabled
+					? [{id: 'carb-log' as TabType, label: 'Carb Log', icon: '🍞'}]
+					: []),
+				...(resident.glucoseTrackingEnabled
+					? [{id: 'blood-sugar' as TabType, label: 'Blood Sugar', icon: '🩸'}]
+					: []),
+				{id: 'tasks', label: 'Tasks', icon: '📝'},
+			],
+		},
+		{
+			heading: 'Care',
+			tabs: [
+				{id: 'appointments', label: 'Appointments', icon: '📅'},
+				{id: 'incidents', label: 'Incident Reports', icon: '⚠️'},
+				{id: 'history', label: 'Log History', icon: '📜'},
+			],
+		},
+		{
+			heading: 'Plans & documents',
+			tabs: [
+				{id: 'isp', label: 'ISP', icon: '📖'},
+				{id: 'fire-evac', label: 'Fire Evac', icon: '🧯'},
+				{id: 'documents', label: 'Documents', icon: '📁'},
+			],
+		},
 	];
+
+	const selectTab = (id: TabType) => {
+		setActiveTab(id);
+		setShowIncidentForm(false);
+	};
 
 	return (
 		<div className="space-y-6">
@@ -245,31 +273,70 @@ export default function CarePortalResidentDetails({
 				)}
 			</div>
 
-			{/* Tabs */}
-			<div className="bg-white rounded-lg shadow">
-				<div className="border-b">
-					<nav className="flex space-x-8 px-6" aria-label="Tabs">
-						{tabs.map((tab) => (
-							<button
-								key={tab.id}
-								onClick={() => {
-									setActiveTab(tab.id);
-									setShowIncidentForm(false);
-								}}
-								className={`py-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap ${
-									activeTab === tab.id
-										? 'border-blue-500 text-blue-600'
-										: 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-								}`}>
-								<span className="mr-2">{tab.icon}</span>
-								{tab.label}
-							</button>
+			{/* Sections: grouped side nav (lg+) or grouped dropdown (narrow) */}
+			<div className="bg-white rounded-lg shadow lg:flex">
+				<div className="border-b p-4 lg:hidden">
+					<label
+						htmlFor="resident-section"
+						className="block text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">
+						Section
+					</label>
+					<select
+						id="resident-section"
+						value={activeTab}
+						onChange={(e) => selectTab(e.target.value as TabType)}
+						className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+						{tabGroups.map((group) => (
+							<optgroup key={group.heading} label={group.heading}>
+								{group.tabs.map((tab) => (
+									<option key={tab.id} value={tab.id}>
+										{tab.label}
+									</option>
+								))}
+							</optgroup>
 						))}
-					</nav>
+					</select>
 				</div>
 
-				{/* Tab Content */}
-				<div className="p-6">
+				<nav
+					aria-label="Resident sections"
+					className="hidden lg:block w-56 shrink-0 border-r border-gray-200 bg-gray-50/60 rounded-l-lg p-3">
+					<div className="sticky top-4 space-y-5">
+						{tabGroups.map((group) => (
+							<div key={group.heading}>
+								<p className="px-3 mb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">
+									{group.heading}
+								</p>
+								<ul className="space-y-0.5">
+									{group.tabs.map((tab) => {
+										const active = activeTab === tab.id;
+										return (
+											<li key={tab.id}>
+												<button
+													type="button"
+													onClick={() => selectTab(tab.id)}
+													aria-current={active ? 'page' : undefined}
+													className={`w-full flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors ${
+														active
+															? 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200'
+															: 'text-gray-600 hover:bg-white hover:text-gray-900'
+													}`}>
+													<span aria-hidden="true" className="w-5 text-center">
+														{tab.icon}
+													</span>
+													{tab.label}
+												</button>
+											</li>
+										);
+									})}
+								</ul>
+							</div>
+						))}
+					</div>
+				</nav>
+
+				{/* Section Content */}
+				<div className="p-6 flex-1 min-w-0">
 					{activeTab === 'log' && (
 						<CareLogWithActivities
 							residentId={resident.id}
@@ -303,6 +370,10 @@ export default function CarePortalResidentDetails({
 								location: resident.location,
 							}}
 						/>
+					)}
+
+					{activeTab === 'appointments' && (
+						<ResidentAppointments residentId={resident.id} />
 					)}
 
 					{activeTab === 'incidents' && (
@@ -345,12 +416,13 @@ export default function CarePortalResidentDetails({
 						<ResidentDocuments residentId={resident.id} />
 					)}
 
+					{/* Staff: finished plans, read-only. Admins/supervisors: editors. */}
 					{activeTab === 'isp' && (
-						<ResidentDocuments residentId={resident.id} filterSource="isp" />
+						<ResidentPlansTab plan="isp" residentId={resident.id} residentName={resident.name} />
 					)}
 
 					{activeTab === 'fire-evac' && (
-						<ResidentDocuments residentId={resident.id} filterSource="fire_evac" />
+						<ResidentPlansTab plan="fire_evac" residentId={resident.id} residentName={resident.name} />
 					)}
 				</div>
 			</div>

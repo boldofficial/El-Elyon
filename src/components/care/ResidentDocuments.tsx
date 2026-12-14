@@ -3,6 +3,7 @@
 import React, {useCallback, useMemo, useState} from 'react';
 import {toast} from 'sonner';
 import DocumentViewerModal from '../shared/DocumentViewerModal';
+import FormDocumentViewer from '../forms/FormDocumentViewer';
 import {usePaginatedSearch} from './usePaginatedSearch';
 
 export default function ResidentDocuments({
@@ -25,6 +26,7 @@ export default function ResidentDocuments({
     fileName: string;
     contentType?: string;
   } | null>(null);
+  const [openForm, setOpenForm] = useState<{source: 'isp' | 'fire_evac'; id: string} | null>(null);
 
   const extraParams = useMemo(
     () => ({residentId, source: filterSource || 'generic'}), // Default to generic docs only
@@ -265,6 +267,16 @@ export default function ResidentDocuments({
                             {doc.description && <p className="text-sm text-gray-600 mt-1">{doc.description}</p>}
                         </div>
                     </div>
+                    {doc.hasForm ? (
+                      // Filled in the app: no file. Opens the finished plan
+                      // read-only; its Print gives the form with signatures.
+                      <button
+                        onClick={() => setOpenForm({source: doc.source, id: doc.id})}
+                        className="px-3 py-1 text-sm bg-blue-600 hover:bg-blue-700 rounded text-white font-medium"
+                      >
+                        Open
+                      </button>
+                    ) : (
                     <div className="flex items-center gap-2">
                          <button
                             onClick={() => setActiveDocument({
@@ -282,13 +294,18 @@ export default function ResidentDocuments({
                          >
                             Download
                          </button>
-                         <button
-                            onClick={() => handleDelete(doc.id)}
-                            className="px-3 py-1 text-sm bg-gray-100 hover:bg-red-50 rounded text-red-600"
-                         >
-                            Delete
-                         </button>
+                         {/* ISPs and evac plans are managed in their own panels;
+                             this delete only knows general documents. */}
+                         {!filterSource && (
+                           <button
+                              onClick={() => handleDelete(doc.id)}
+                              className="px-3 py-1 text-sm bg-gray-100 hover:bg-red-50 rounded text-red-600"
+                           >
+                              Delete
+                           </button>
+                         )}
                     </div>
+                    )}
                 </div>
             ))}
         </div>
@@ -311,6 +328,7 @@ export default function ResidentDocuments({
         onClose={() => setActiveDocument(null)}
         document={activeDocument}
       />
+      <FormDocumentViewer doc={openForm} onClose={() => setOpenForm(null)} />
     </div>
   );
 }

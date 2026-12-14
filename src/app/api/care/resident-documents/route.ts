@@ -133,6 +133,22 @@ export async function GET(req: NextRequest) {
     ispConditions.push(or(isNull(ispFiles.formData), isNotNull(ispFiles.finalizedAt))!);
     fireEvacConditions.push(eq(fireEvac.status, 'final'));
 
+    // Staff read the plan in force, not the history (DECIDED 12/8): only the
+    // active ISP, and only the latest final evacuation assessment per resident
+    // -- "latest" by completedAt ?? createdAt, the same anchor the due dates
+    // use (lib/fire-evac-status.ts). Admins and supervisors keep every version.
+    const role = (userRole.role ?? '').toLowerCase();
+    if (role !== 'admin' && role !== 'supervisor') {
+        ispConditions.push(eq(ispFiles.status, 'active'));
+        fireEvacConditions.push(sql`not exists (
+            select 1 from ${fireEvac} as newer
+            where newer.resident_id = ${fireEvac.residentId}
+              and newer.status = 'final'
+              and coalesce(newer.completed_at, newer.created_at)
+                > coalesce(${fireEvac.completedAt}, ${fireEvac.createdAt})
+        )`);
+    }
+
     // Non-admins are scoped to their assigned locations regardless of whether
     // residentId is present -- otherwise a caller could pass another facility's
     // residentId and read that resident's documents/ISP/fire-evac files.
