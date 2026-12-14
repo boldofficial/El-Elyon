@@ -1265,6 +1265,8 @@ export const fireDrillReports = pgTable(
 		// 'scheduled' drills are the semiannual pair identified by sequence 1|2.
 		// 'admission' drills are held within 3 days of a resident's placement and
 		// are identified by the resident instead; sequence is null for them.
+		// 'lower_level' drills cover residents living on the lower level
+		// (basement): no sequence, no admission resident, any number per year.
 		drillType: varchar('drill_type', {length: 20}).notNull().default('scheduled'),
 		sequence: integer('sequence'),
 		// SET NULL (not cascade): the drill report and its revision history must
@@ -1310,11 +1312,11 @@ export const fireDrillReports = pgTable(
 		),
 		drillTypeCheck: check(
 			'fire_drill_reports_drill_type_check',
-			sql`${table.drillType} in ('scheduled', 'admission')`
+			sql`${table.drillType} in ('scheduled', 'admission', 'lower_level')`
 		),
 		drillTypeIdentityCheck: check(
 			'fire_drill_reports_drill_type_identity_check',
-			sql`(${table.drillType} = 'scheduled' and ${table.sequence} is not null and ${table.admissionResidentId} is null and ${table.admissionResidentNameSnapshot} is null) or (${table.drillType} = 'admission' and ${table.sequence} is null and coalesce(length(btrim(${table.admissionResidentNameSnapshot})), 0) > 0)`
+			sql`(${table.drillType} = 'scheduled' and ${table.sequence} is not null and ${table.admissionResidentId} is null and ${table.admissionResidentNameSnapshot} is null) or (${table.drillType} = 'admission' and ${table.sequence} is null and coalesce(length(btrim(${table.admissionResidentNameSnapshot})), 0) > 0) or (${table.drillType} = 'lower_level' and ${table.sequence} is null and ${table.admissionResidentId} is null and ${table.admissionResidentNameSnapshot} is null)`
 		),
 		dateIdentityCheck: check(
 			'fire_drill_reports_date_identity_check',

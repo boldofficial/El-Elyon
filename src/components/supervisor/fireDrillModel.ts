@@ -14,16 +14,19 @@ export const FIRE_DRILL_SLOTS = [
 ] as const;
 
 // The single "type of drill" dropdown. The two scheduled kinds map onto the
-// once-per-year sequence slots; admission drills are per resident.
-export type DrillTypeKey = 'semi_annual' | 'annual' | 'admission';
+// once-per-year sequence slots; admission drills are per resident; lower
+// level drills (basement residents) are their own list, any number per year.
+export type DrillTypeKey = 'semi_annual' | 'annual' | 'admission' | 'lower_level';
 
 export const DRILL_TYPE_OPTIONS: ReadonlyArray<
 	| {key: 'semi_annual' | 'annual'; label: string; drillType: 'scheduled'; sequence: 1 | 2}
 	| {key: 'admission'; label: string; drillType: 'admission'; sequence: null}
+	| {key: 'lower_level'; label: string; drillType: 'lower_level'; sequence: null}
 > = [
 	{key: 'semi_annual', label: 'Semi-Annual Fire Drill', drillType: 'scheduled', sequence: 1},
 	{key: 'annual', label: 'Annual Fire Drill', drillType: 'scheduled', sequence: 2},
 	{key: 'admission', label: 'Admission/Placement Drill', drillType: 'admission', sequence: null},
+	{key: 'lower_level', label: 'Lower Level Drill', drillType: 'lower_level', sequence: null},
 ];
 
 export function drillTypeOption(key: DrillTypeKey) {
@@ -32,6 +35,7 @@ export function drillTypeOption(key: DrillTypeKey) {
 
 export function drillTypeKeyForReport(report: Pick<FireDrillReportRecord, 'drillType' | 'sequence'>): DrillTypeKey {
 	if (report.drillType === 'admission') return 'admission';
+	if (report.drillType === 'lower_level') return 'lower_level';
 	return report.sequence === 2 ? 'annual' : 'semi_annual';
 }
 
@@ -98,6 +102,12 @@ export function admissionReports(reports: FireDrillReportRecord[]): FireDrillRep
 	return reports
 		.filter((report) => report.drillType === 'admission' && !report.voidedAt)
 		.sort((left, right) => left.drillDate.localeCompare(right.drillDate));
+}
+
+export function lowerLevelReports(reports: FireDrillReportRecord[]): FireDrillReportRecord[] {
+	return reports
+		.filter((report) => report.drillType === 'lower_level' && !report.voidedAt)
+		.sort((left, right) => left.drillDate.localeCompare(right.drillDate) || left.drillTime.localeCompare(right.drillTime));
 }
 
 // Shape returned by GET /api/documents/admission-drill-status.
@@ -207,11 +217,16 @@ export function validateParticipantDrafts(drafts: ParticipantDraft[]): Participa
 
 		let durationMinutes: number | null = null;
 		let durationSeconds: number | null = null;
+		if (!comment) {
+			errors.push(
+				minutesBlank && secondsBlank
+					? `Resident ${position + 1}: add a comment explaining why no gathering time was recorded.`
+					: `Resident ${position + 1}: add a comment.`
+			);
+		}
 		if (minutesBlank !== secondsBlank) {
 			errors.push(`Resident ${position + 1}: enter both minutes and seconds, or leave both blank.`);
-		} else if (minutesBlank) {
-			if (!comment) errors.push(`Resident ${position + 1}: explain why no gathering time was recorded.`);
-		} else {
+		} else if (!minutesBlank) {
 			durationMinutes = Number(draft.durationMinutes);
 			durationSeconds = Number(draft.durationSeconds);
 			if (

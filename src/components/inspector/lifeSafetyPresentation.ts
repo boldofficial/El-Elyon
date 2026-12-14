@@ -76,6 +76,12 @@ export function inspectorAdmissionFireDrills(reports: InspectorFireDrillReport[]
 		.sort((left, right) => left.drillDate.localeCompare(right.drillDate));
 }
 
+export function inspectorLowerLevelFireDrills(reports: InspectorFireDrillReport[]) {
+	return reports
+		.filter((report) => report.drillType === 'lower_level')
+		.sort((left, right) => left.drillDate.localeCompare(right.drillDate) || left.drillTime.localeCompare(right.drillTime));
+}
+
 export const formatInspectorLocalDate = formatLocalInspectionDate;
 export const formatInspectorLocalTime = formatLocalFireDrillTime;
 export const formatInspectorDuration = formatGatheringDuration;

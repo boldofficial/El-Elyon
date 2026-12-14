@@ -19,12 +19,12 @@ export interface InspectorFireDrillParticipant {
 	position: number;
 }
 
-export type InspectorFireDrillType = 'scheduled' | 'admission';
+export type InspectorFireDrillType = 'scheduled' | 'admission' | 'lower_level';
 
 export interface InspectorFireDrillReport {
 	reportYear: number;
 	drillType: InspectorFireDrillType;
-	/** 1 = semi-annual, 2 = annual; null for admission drills. */
+	/** 1 = semi-annual, 2 = annual; null for admission and lower level drills. */
 	sequence: 1 | 2 | null;
 	/** Name of the newly placed resident; null for scheduled drills. */
 	admissionResidentName: string | null;
@@ -181,6 +181,13 @@ function requireFireDrillIdentity(report: {
 			sequence: null,
 			admissionResidentName: report.admissionResidentNameSnapshot,
 		};
+	}
+	if (
+		report.drillType === 'lower_level' &&
+		report.sequence === null &&
+		report.admissionResidentNameSnapshot === null
+	) {
+		return {drillType: 'lower_level', sequence: null, admissionResidentName: null};
 	}
 	throw new TypeError('Invalid fire drill identity');
 }

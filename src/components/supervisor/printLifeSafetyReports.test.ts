@@ -4,6 +4,7 @@ import {
 	buildAdmissionDrillPrintHtml,
 	buildAnnualInspectionPrintHtml,
 	buildFireDrillPrintHtml,
+	buildLowerLevelDrillPrintHtml,
 	type PrintableFireDrillParticipant
 } from './printLifeSafetyReports';
 
@@ -76,6 +77,25 @@ test('admission drill sheet follows the placement template and requires the admi
 		() => buildAdmissionDrillPrintHtml({...sheet, participants: [participant('Housemate', 0)]}),
 		/must include the admitted resident/
 	);
+});
+
+test('lower level drill sheet is its own one-drill sheet with the standard columns', () => {
+	const html = buildLowerLevelDrillPrintHtml({
+		houseName: 'Cedar House',
+		year: 2026,
+		drillDate: '2026-10-14',
+		drillTime: '19:45:00',
+		staffNames: ['Morgan Smith'],
+		participants: [participant('Basement Resident', 0)]
+	});
+
+	assert.match(html, /FIRE DRILL REPORT<br \/>LOWER LEVEL DRILL/);
+	assert.match(html, /10\/14\/2026 7:45 PM/);
+	assert.match(html, /Basement Resident/);
+	assert.match(html, /TIME TO REACH<br \/>GATHERING PLACE/);
+	assert.match(html, /All clear/);
+	assert.doesNotMatch(html, />SEMI-ANNUAL FIRE DRILL</);
+	assert.doesNotMatch(html, /ADMISSION\/PLACEMENT/);
 });
 
 test('five residents create one continuation page without dropping or duplicating anyone', () => {

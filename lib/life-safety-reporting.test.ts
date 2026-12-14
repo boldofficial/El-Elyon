@@ -41,7 +41,7 @@ function participant(overrides: Record<string, unknown> = {}) {
     participantSource: "roster",
     durationMinutes: 0,
     durationSeconds: 42,
-    comment: null,
+    comment: "Walked out calmly.",
     position: 0,
     ...overrides,
   };
@@ -165,6 +165,16 @@ test("a missing gathering time requires an explanatory comment", () => {
     ).success,
     false,
   );
+});
+
+test("every resident result needs a comment, even with a recorded time", () => {
+  for (const comment of [null, "", "   "]) {
+    assert.equal(
+      fireDrillParticipantInputSchema.safeParse(participant({ comment }))
+        .success,
+      false,
+    );
+  }
 });
 
 test("participant provenance agrees with the optional roster reference", () => {
@@ -301,6 +311,19 @@ test("admission drills are keyed by the admitted resident, who must be a partici
         }),
       ],
     }),
+  ]) {
+    assert.equal(fireDrillReportInputSchema.safeParse(candidate).success, false);
+  }
+});
+
+test("lower level drills have no sequence slot and no admission resident", () => {
+  const lowerLevel = (overrides: Record<string, unknown> = {}) =>
+    report({ drillType: "lower_level", sequence: null, ...overrides });
+
+  assert.equal(fireDrillReportInputSchema.safeParse(lowerLevel()).success, true);
+  for (const candidate of [
+    lowerLevel({ sequence: 1 }),
+    lowerLevel({ admissionResidentId: RESIDENT_ID }),
   ]) {
     assert.equal(fireDrillReportInputSchema.safeParse(candidate).success, false);
   }

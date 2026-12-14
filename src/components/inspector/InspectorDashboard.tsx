@@ -25,6 +25,7 @@ import {
 	formatInspectorLocalDate,
 	formatInspectorLocalTime,
 	inspectorAdmissionFireDrills,
+	inspectorLowerLevelFireDrills,
 	inspectorFireDrillForSequence,
 	inspectorYears,
 } from './lifeSafetyPresentation';
@@ -602,6 +603,7 @@ function InspectorFireDrillView({
 	legacyRows: InspectorLifeSafetyData['legacyFireDrills'];
 }) {
 	const admissionDrills = inspectorAdmissionFireDrills(reports);
+	const lowerLevelDrills = inspectorLowerLevelFireDrills(reports);
 	return (
 		<>
 			<section className="rounded-lg border border-gray-200 bg-white" aria-labelledby="inspector-normalized-drills-heading">
@@ -631,6 +633,22 @@ function InspectorFireDrillView({
 				)}
 			</section>
 
+			<section className="rounded-lg border border-gray-200 bg-white" aria-labelledby="inspector-lower-level-drills-heading">
+				<div className="border-b border-gray-200 px-4 py-3">
+					<h3 id="inspector-lower-level-drills-heading" className="font-semibold text-gray-900">Lower level drills ({lowerLevelDrills.length})</h3>
+					<p className="mt-1 text-sm text-gray-600">Drills for residents living on the lower level (basement), recorded separately.</p>
+				</div>
+				{lowerLevelDrills.length === 0 ? (
+					<p className="p-4 text-sm text-gray-600">No lower level drills were recorded for this reporting year.</p>
+				) : (
+					<div className="grid gap-4 p-4 lg:grid-cols-2">
+						{lowerLevelDrills.map((report) => (
+							<InspectorFireDrillCard key={`lower-level-${report.drillDate}-${report.drillTime}`} label={`Lower level drill — ${formatInspectorLocalDate(report.drillDate)}`} kind="Lower level" report={report} />
+						))}
+					</div>
+				)}
+			</section>
+
 			<details className="rounded-lg border border-gray-200 bg-white">
 				<summary className="cursor-pointer px-4 py-3 font-semibold text-gray-900">Original legacy fire drill rows ({legacyRows.length})</summary>
 				<div className="border-t border-gray-200 p-4">
@@ -642,11 +660,13 @@ function InspectorFireDrillView({
 	);
 }
 
-function InspectorFireDrillCard({label, sequence, report}: {label: string; sequence?: 1 | 2; report?: InspectorFireDrillReport}) {
-	const headingId = sequence ? `inspector-fire-drill-${sequence}` : `inspector-admission-drill-${report?.admissionResidentName ?? ''}-${report?.drillDate ?? ''}`;
+function InspectorFireDrillCard({label, sequence, kind = 'Admission/placement', report}: {label: string; sequence?: 1 | 2; kind?: string; report?: InspectorFireDrillReport}) {
+	const headingId = sequence
+		? `inspector-fire-drill-${sequence}`
+		: `inspector-${report?.drillType ?? 'drill'}-${report?.admissionResidentName ?? ''}-${report?.drillDate ?? ''}-${report?.drillTime ?? ''}`;
 	return (
 		<article className={`rounded-lg border p-4 ${report ? 'border-gray-200' : 'border-dashed border-gray-300 bg-gray-50'}`} aria-labelledby={headingId}>
-			<p className="text-xs font-semibold uppercase tracking-wide text-blue-700">{sequence ? `Sequence ${sequence}` : 'Admission/placement'}</p>
+			<p className="text-xs font-semibold uppercase tracking-wide text-blue-700">{sequence ? `Sequence ${sequence}` : kind}</p>
 			<h4 id={headingId} className="mt-1 font-semibold text-gray-900">{label}</h4>
 			{!report ? <p className="mt-4 text-sm text-gray-600">No normalized event was recorded for this slot.</p> : (
 				<div className="mt-4 space-y-3 text-sm">
