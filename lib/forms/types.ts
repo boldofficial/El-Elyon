@@ -28,6 +28,16 @@ interface FieldBase {
 	key: string;
 	label: string;
 	hint?: string;
+	/** An instruction printed above this field, as on the paper form
+	 *  (e.g. a mid-section "Please describe what support is needed…"). */
+	leadIn?: string;
+	/** Document layout: the paper form's wording when it differs from the
+	 *  on-screen label (e.g. two "Date of Last Visit:" lines the screen must
+	 *  tell apart). An empty string prints the answer with no label. */
+	printLabel?: string;
+	/** Document layout: leave the line off the paper when it has no answer
+	 *  (optional extras the template itself does not print). */
+	printOnlyIfAnswered?: boolean;
 	/** Must be filled before the form can be finalized. */
 	requiredToFinalize?: boolean;
 }
@@ -55,6 +65,8 @@ export interface ListField extends FieldBase {
 	itemLabel: string;
 	maxItems: number;
 	maxLength?: number;
+	/** Printed as bullets instead of a numbered list. */
+	bulleted?: boolean;
 }
 export type SimpleField = TextField | DateField | MonthField | ChoiceField;
 export interface RepeatField extends FieldBase {
@@ -82,6 +94,10 @@ export interface SectionDef {
 	fields: FieldDef[];
 	/** Rendered beneath the fields (e.g. scoring notes on the paper form). */
 	footnote?: string[];
+	/** Document layout: "Label – answer" instead of "Label: answer". */
+	printLabelStyle?: 'dash';
+	/** Document layout: print the fields without the section heading. */
+	hidePrintTitle?: boolean;
 }
 
 export interface FormDef {
@@ -92,6 +108,16 @@ export interface FormDef {
 	formNumber?: string;
 	preamble?: string[];
 	sections: SectionDef[];
+	/**
+	 * 'document' prints like a typed county form (letterhead, "LABEL: value"
+	 * header lines, bold labels with answers, a name/sign-date table) instead
+	 * of the default boxed grid.
+	 */
+	printLayout?: 'document';
+	/** Document layout: lines printed at the top, centred. */
+	letterhead?: string[];
+	/** Document layout: two month fields of the header printed as one line. */
+	printHeaderRange?: {label: string; from: string; to: string};
 }
 
 export type FormValue = string | string[] | Record<string, string>[];

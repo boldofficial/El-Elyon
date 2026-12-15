@@ -220,7 +220,209 @@ function certificateHtml(input: FormPrintInput, fmt: (iso: string) => string) {
 	</section>`;
 }
 
+// ---------------------------------------------------------------------------
+// Document layout: prints like the county's typed template (letterhead,
+// "INDIVIDUAL: …" lines, bold labels with their answers, NAME/SIGN-DATE table)
+// ---------------------------------------------------------------------------
+
+/** One row of a list as a typed line: "Podiatry – Clinic, 555-0100, last visit 5/4/2026". */
+function docRowHtml(field: Extract<FieldDef, {kind: 'repeat'}>, row: Record<string, string>): string {
+	const parts = field.fields
+		.map((sub) => {
+			const v = displayValue(sub, row[sub.key]);
+			if (!v) return '';
+			const l = sub.printLabel ?? sub.label;
+			return l ? `${e(l)} ${e(v)}` : e(v);
+		})
+		.filter(Boolean);
+	// The first column names the row (e.g. the type of care), so it leads in bold.
+	const first = displayValue(field.fields[0], row[field.fields[0].key]);
+	if (!first) return parts.join(', ');
+	const rest = parts.slice(1);
+	return `<b>${e(first)}</b>${rest.length ? ` – ${rest.join(', ')}` : ''}`;
+}
+
+/** "Label – answer" / "Label: answer", or the label alone above a longer answer. */
+function docFieldHtml(section: SectionDef, field: FieldDef, data: FormData): string {
+	const value = getValue(data, section.id, field.key);
+	const lead = field.leadIn ? `<p class="b">${e(field.leadIn)}</p>` : '';
+	const labelText = field.printLabel ?? field.label;
+	const label = labelText ? `<b>${e(labelText)}</b>` : '';
+
+	if (field.kind === 'list') {
+		const items = Array.isArray(value) ? (value as string[]) : [];
+		const tag = field.bulleted ? 'ul' : 'ol';
+		return `${lead}<div class="df"><p>${label}</p>${
+			items.length ? `<${tag}>${items.map((i) => `<li>${e(i)}</li>`).join('')}</${tag}>` : ''
+		}</div>`;
+	}
+	if (field.kind === 'repeat') {
+		const rows = Array.isArray(value) ? (value as Record<string, string>[]) : [];
+		return `${lead}<div class="df"><p>${label}</p>${
+			rows.length ? `<ul class="rows">${rows.map((r) => `<li>${docRowHtml(field, r)}</li>`).join('')}</ul>` : ''
+		}</div>`;
+	}
+
+	const text = displayValue(field, value);
+	if (!text && field.printOnlyIfAnswered) return '';
+	if (!labelText) return text ? `${lead}<div class="df"><div class="dv">${richText(text)}</div></div>` : '';
+	const endsWithMark = /[:?.]$/.test(labelText.trim());
+	const sep = endsWithMark ? ' ' : section.printLabelStyle === 'dash' ? ' – ' : ': ';
+	if (!text) return `${lead}<div class="df"><p>${label}</p></div>`;
+	// Short single-paragraph answers sit on the label's line, as typed on the template.
+	if (!text.includes('\n') && labelText.length <= 90) {
+		return `${lead}<div class="df"><p>${label}${e(sep)}${e(text)}</p></div>`;
+	}
+	return `${lead}<div class="df"><p>${label}</p><div class="dv">${richText(text)}</div></div>`;
+}
+
+function docHeaderHtml(def: FormDef, section: SectionDef, data: FormData): string {
+	const range = def.printHeaderRange;
+	return section.fields
+		.map((f) => {
+			if (range && f.key === range.to) return '';
+			if (range && f.key === range.from) {
+				const toField = section.fields.find((x) => x.key === range.to);
+				const from = displayValue(f, getValue(data, section.id, range.from));
+				const to = toField ? displayValue(toField, getValue(data, section.id, range.to)) : '';
+				return `<p class="hl">${e(range.label)}: ${e([from, to].filter(Boolean).join(' – '))}</p>`;
+			}
+			const v = displayValue(f, getValue(data, section.id, f.key));
+			if (!v && f.printOnlyIfAnswered) return '';
+			return `<p class="hl">${e(f.label)}: ${e(v)}</p>`;
+		})
+		.join('');
+}
+
+function docParticipantsHtml(section: SectionDef, data: FormData, input: FormPrintInput, fmt: (iso: string) => string): string {
+	const people = (getValue(data, section.id, 'people') as Record<string, string>[] | undefined) ?? [];
+	const sigs = input.signatures ?? [];
+	const roleField = section.fields[0].kind === 'repeat' ? section.fields[0].fields.find((f) => f.key === 'role') : undefined;
+	const rows = people
+		.map((p, index) => {
+			const title = p.title || (roleField ? displayValue(roleField, p.role) : p.role) || '';
+			const sig = sigs.find((s) => s.status === 'signed' && s.participantIndex === index);
+			const mark = sig
+				? sig.signatureImage
+					? `<img class="sig" src="${e(sig.signatureImage)}" alt="Signature of ${e(p.name)}" />`
+					: `<span class="typed">${e(sig.typedSignature ?? '')}</span>`
+				: '';
+			return `<tr>
+				<td class="who">${e([p.name, title].filter(Boolean).join(', '))}</td>
+				<td class="sd"><span class="sdl">SIGN/DATE:</span>${mark}${
+					sig?.signedAt ? `<span class="sub">${e(fmt(sig.signedAt))} · signed electronically</span>` : ''
+				}</td>
+			</tr>`;
+		})
+		.join('');
+	return `<p class="b">${e(section.title)}:</p>
+	<p class="agree">By signing below, each participant agrees with this Individual Support Plan.</p>
+	<table class="people"><tbody>${rows || '<tr><td colspan="2" class="empty">No participants listed</td></tr>'}</tbody></table>`;
+}
+
+function buildDocumentHtml(input: FormPrintInput): string {
+	const fmt = input.formatDateTime ?? defaultFormat;
+	const {def, data} = input;
+
+	const sections = def.sections
+		.map((section, i) => {
+			if (i === 0 && section.id === 'header') return `<section class="head">${docHeaderHtml(def, section, data)}</section>`;
+			if (section.id === 'participants') return `<section class="sec parts">${docParticipantsHtml(section, data, input, fmt)}</section>`;
+			const title = section.hidePrintTitle ? '' : `<h2>${e(section.title)}</h2>`;
+			const intro = (section.intro ?? [])
+				.map((p, j) => `<p class="b${j === 0 && section.intro!.length > 1 ? ' bullet' : ''}">${e(p)}</p>`)
+				.join('');
+			const [first = '', ...rest] = section.fields.map((f) => docFieldHtml(section, f, data));
+			const foot = (section.footnote ?? []).map((p) => `<p class="intro">${e(p)}</p>`).join('');
+			// The heading travels with its first question so it never sits alone at a page foot.
+			return `<section class="sec"><div class="keep">${title}${intro}${first}</div>${rest.join('')}${foot}</section>`;
+		})
+		.join('');
+
+	const finalized =
+		input.finalizedAt && input.finalizedBy
+			? `Finalized by ${e(input.finalizedBy)} on ${e(fmt(input.finalizedAt))}.`
+			: 'DRAFT — not finalized.';
+	const fingerprint = input.contentHash ? ` Fingerprint ${e(input.contentHash.slice(0, 16))}…` : '';
+	const letterhead = def.letterhead?.length
+		? `<div class="lh"><div class="lh1">${e(def.letterhead[0])}</div>${def.letterhead
+				.slice(1)
+				.map((l) => `<div class="lh2">${e(l)}</div>`)
+				.join('')}</div>`
+		: '';
+	// CSS string literal for the page footer; quotes and backslashes escaped.
+	const formNo = (def.formNumber ?? '').replace(/["\\]/g, '\\$&');
+
+	return `<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<title>${e(def.title)}</title>
+	<style>
+		@page {
+			size: Letter portrait;
+			margin: 16mm 18mm 18mm;
+			@bottom-left { content: "${formNo}"; font-family: "Times New Roman", serif; font-size: 8pt; }
+			@bottom-center { content: "P " counter(page); font-family: "Times New Roman", serif; font-size: 9pt; }
+		}
+		* { box-sizing: border-box; }
+		html, body { margin: 0; padding: 0; color: #000; background: #fff; font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.3; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+		.lh { text-align: center; border-bottom: 0.3mm solid #000; padding-bottom: 1mm; margin: 0 12mm 2mm; font-family: "Times New Roman", serif; }
+		.lh1 { font-size: 13pt; font-weight: 700; }
+		.lh2 { font-size: 8.5pt; }
+		h1 { margin: 1mm 0 1mm; text-align: center; font-size: 12pt; }
+		.status { text-align: center; font-size: 8pt; color: #333; margin-bottom: 5mm; }
+		.draft { color: #b00020; font-weight: 700; }
+		.head { margin-bottom: 7mm; }
+		.hl { font-size: 13.5pt; font-weight: 700; text-transform: uppercase; margin: 0 0 4.5mm; }
+		h2 { font-size: 11pt; font-weight: 700; text-decoration: underline; margin: 6mm 0 1mm; }
+		p { margin: 0 0 3mm; }
+		.b { font-weight: 700; }
+		.bullet::before { content: "\\25CF"; margin-right: 2mm; }
+		.bullet { padding-left: 6mm; text-indent: -4.5mm; }
+		.df, .keep { break-inside: avoid; page-break-inside: avoid; }
+		.df p { margin-bottom: 3mm; }
+		.dv { margin: -1.5mm 0 3mm; }
+		.dv p { margin: 0 0 2.5mm; }
+		ul, ol { margin: -1.5mm 0 3mm 8mm; padding-left: 4mm; }
+		.rows { list-style: none; margin-left: 0; padding-left: 0; }
+		.rows li { margin-bottom: 1mm; }
+		li { margin: 0; }
+		.empty { color: #777; }
+		.parts { break-before: auto; margin-top: 8mm; }
+		.agree { font-size: 9pt; }
+		table { border-collapse: collapse; width: 100%; }
+		.people td { border: 0.3mm solid #000; padding: 1.5mm 2mm; height: 13mm; vertical-align: top; font-weight: 700; font-size: 10pt; }
+		.people tr { break-inside: avoid; page-break-inside: avoid; }
+		.who { text-transform: uppercase; width: 62%; }
+		.sdl { display: block; }
+		.sig { max-height: 10mm; max-width: 55mm; display: block; }
+		.typed { font-family: "Brush Script MT", "Segoe Script", cursive; font-size: 14pt; font-weight: 400; }
+		.sub { display: block; font-size: 7pt; font-weight: 400; color: #444; }
+		.grid th, .grid td { border: 0.25mm solid #444; padding: 1mm 1.2mm; vertical-align: top; text-align: left; }
+		.cert { break-before: page; page-break-before: always; font-size: 9pt; }
+		.cert h2 { text-decoration: none; text-transform: uppercase; }
+		.cert .grid thead th { background: #eee; font-size: 8pt; }
+		.nowrap { white-space: nowrap; }
+		.hash code { font-size: 7.5pt; word-break: break-all; }
+		.alert { color: #b00020; font-weight: 700; }
+		.ok { color: #1b5e20; }
+		.footer { margin-top: 6mm; padding-top: 1.5mm; border-top: 0.25mm solid #999; font-size: 7.5pt; color: #444; }
+	</style>
+</head>
+<body>
+	${letterhead}
+	<h1>${e(def.title)}</h1>
+	<div class="status">${e(input.statusLine)}${input.finalizedAt ? '' : ' · <span class="draft">DRAFT</span>'}</div>
+	${sections}
+	<p class="footer">Completed in the El Elyon app. ${finalized}${fingerprint}</p>
+	${certificateHtml(input, fmt)}
+</body>
+</html>`;
+}
+
 export function buildFormPrintHtml(input: FormPrintInput): string {
+	if (input.def.printLayout === 'document') return buildDocumentHtml(input);
 	const fmt = input.formatDateTime ?? defaultFormat;
 	const {def, data} = input;
 

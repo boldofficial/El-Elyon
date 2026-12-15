@@ -1,6 +1,6 @@
 import {db} from '../index';
 import {ispFiles, ispSignatures, residents} from '../schema';
-import {and, eq, inArray, sql} from 'drizzle-orm';
+import {and, desc, eq, inArray, lt, sql} from 'drizzle-orm';
 import {logAudit} from '@/lib/db-helpers';
 import {ispParticipants, signerRoleLabel} from '@/lib/forms/isp-dane-afh';
 import {contentIntegrity} from '@/lib/forms/hash';
@@ -72,6 +72,28 @@ async function liveRowsFor(ispFileId: string, participantIndex: number) {
 	});
 }
 
+/**
+ * Whether a new request for this participant is required. Asking someone again
+ * (after a decline, or resending a link) keeps what the manager last chose,
+ * e.g. "Not required", unless the caller says otherwise.
+ */
+async function requiredFor(ispFileId: string, participantIndex: number, explicit: boolean | undefined) {
+	if (typeof explicit === 'boolean') return explicit;
+	const [latest] = await db
+		.select({required: ispSignatures.required})
+		.from(ispSignatures)
+		.where(
+			and(
+				eq(ispSignatures.ispFileId, ispFileId),
+				eq(ispSignatures.participantIndex, participantIndex),
+				inArray(ispSignatures.status, ['pending', 'signed', 'declined'])
+			)
+		)
+		.orderBy(desc(ispSignatures.createdAt))
+		.limit(1);
+	return latest?.required ?? true;
+}
+
 // ---------------------------------------------------------------------------
 // Manager actions (signed-in admin / supervisor at the resident's house)
 // ---------------------------------------------------------------------------
@@ -135,7 +157,7 @@ export async function signInPerson(
 				signerName: p.name,
 				signerRole: p.role,
 				signerEmail: p.email || null,
-				required: input.required ?? true,
+				required: await requiredFor(ispFileId, p.index, input.required),
 				createdBy: clerkUserId
 			})
 			.returning();
@@ -176,10 +198,33 @@ export async function sendSigningLink(
 	const {token, tokenHash} = newLinkToken();
 	const now = new Date();
 	const expiresAt = new Date(now.getTime() + SIGN_LINK_TTL_MS);
+	const required = await requiredFor(ispFileId, p.index, input.required);
+
+	// Email first, save second. If the email fails nothing changes: the
+	// participant's current link keeps working and the manager can retry at
+	// once (the 10-minute resend gap only starts once a link really went out).
+	const result = await sendSigningLinkEmail({
+		to: email,
+		signerName: p.name,
+		requestedBy: await actorName(clerkUserId),
+		token,
+		expiresAt
+	});
+	if (!result.success) {
+		await logAudit({
+			clerkUserId,
+			event: 'isp_signature.link_send_failed',
+			details: `Signing link for ${p.name} (${p.role}) on ISP ${ispFileId} to ${maskEmail(email)} could not be sent`,
+			deviceId: 'system',
+			location: resident.location
+		});
+		throw new FormStateError(`The email could not be sent (${result.error}). Nothing was changed; try again or sign in person.`);
+	}
+
 	const fields = {
 		method: 'remote',
 		signerEmail: email,
-		required: input.required ?? pending?.required ?? true,
+		required,
 		contentHash: row.contentHash!,
 		tokenHash,
 		tokenExpiresAt: expiresAt,
@@ -213,23 +258,19 @@ export async function sendSigningLink(
 			})
 			.returning();
 	}
-	if (!saved) throw new FormStateError('This signature request changed; refresh and try again');
+	if (!saved) {
+		// Someone signed or cancelled while the email was going out; the link
+		// just sent leads to "not valid", which is the truth.
+		throw new FormStateError('This signature request changed while the email was being sent. Refresh to see where it stands.');
+	}
 
-	const result = await sendSigningLinkEmail({
-		to: email,
-		signerName: p.name,
-		requestedBy: await actorName(clerkUserId),
-		token,
-		expiresAt
-	});
 	await logAudit({
 		clerkUserId,
-		event: result.success ? 'isp_signature.link_sent' : 'isp_signature.link_send_failed',
+		event: 'isp_signature.link_sent',
 		details: `Signing link for ${p.name} (${p.role}) on ISP ${ispFileId} to ${maskEmail(email)}`,
 		deviceId: 'system',
 		location: resident.location
 	});
-	if (!result.success) throw new FormStateError(`The email could not be sent (${result.error}). Try again or sign in person.`);
 	return publicSignature(saved);
 }
 
@@ -300,6 +341,8 @@ export async function markSignatureOptional(clerkUserId: string, ispFileId: stri
 // Public remote-signing flow (no account: link token + emailed code)
 // ---------------------------------------------------------------------------
 
+const TOO_MANY_CODES = 'Too many wrong codes for this link. Ask the person who asked you to sign to send a new link.';
+
 export type SigningState = 'invalid' | 'expired' | 'signed' | 'declined' | 'unavailable' | 'needs_code' | 'verified';
 
 async function loadByToken(token: string) {
@@ -351,6 +394,7 @@ export async function sendSigningCode(token: string) {
 	const state = stateOf(found.sig, found.isp);
 	if (state !== 'needs_code' && state !== 'verified') throw new FormStateError(`This link cannot be used (${state})`);
 	const {sig} = found;
+	if (sig.otpAttempts >= OTP_MAX_ATTEMPTS) throw new FormValidationError(TOO_MANY_CODES);
 	// otpExpiresAt - TTL = when the last code was sent.
 	if (sig.otpExpiresAt && Date.now() - (sig.otpExpiresAt.getTime() - OTP_TTL_MS) < OTP_RESEND_GAP_MS) {
 		throw new FormStateError('A code was just sent. Wait a minute before asking for another.');
@@ -358,7 +402,9 @@ export async function sendSigningCode(token: string) {
 	const {code, otpHash} = newOtp(sig.id);
 	await db
 		.update(ispSignatures)
-		.set({otpHash, otpExpiresAt: new Date(Date.now() + OTP_TTL_MS), otpAttempts: 0, otpVerifiedAt: null})
+		// Wrong guesses are NOT reset here: the cap is per link, so asking for
+		// fresh codes never buys more guesses.
+		.set({otpHash, otpExpiresAt: new Date(Date.now() + OTP_TTL_MS), otpVerifiedAt: null})
 		.where(and(eq(ispSignatures.id, sig.id), eq(ispSignatures.status, 'pending')));
 	const result = await sendSigningCodeEmail({to: sig.signerEmail!, code});
 	if (!result.success) throw new FormStateError('The code could not be emailed. Try again shortly.');
@@ -374,23 +420,38 @@ export async function verifySigningCode(token: string, code: string, meta: Reque
 	if (!sig.otpHash || !sig.otpExpiresAt || sig.otpExpiresAt.getTime() < Date.now()) {
 		throw new FormValidationError('The code has expired. Ask for a new one.');
 	}
-	if (sig.otpAttempts >= OTP_MAX_ATTEMPTS) throw new FormValidationError('Too many attempts. Ask for a new code.');
+	if (sig.otpAttempts >= OTP_MAX_ATTEMPTS) throw new FormValidationError(TOO_MANY_CODES);
+
+	// Take this attempt's slot before checking the code, in one conditional
+	// update. Checking a count read earlier would let many guesses sent at the
+	// same moment all be tried against it.
+	const [slot] = await db
+		.update(ispSignatures)
+		.set({otpAttempts: sql`${ispSignatures.otpAttempts} + 1`})
+		.where(
+			and(
+				eq(ispSignatures.id, sig.id),
+				eq(ispSignatures.status, 'pending'),
+				eq(ispSignatures.otpHash, sig.otpHash),
+				lt(ispSignatures.otpAttempts, OTP_MAX_ATTEMPTS)
+			)
+		)
+		.returning({attempts: ispSignatures.otpAttempts});
+	if (!slot) throw new FormValidationError('That code is no longer valid. Ask for a new one.');
 
 	const clean = typeof code === 'string' ? code.replace(/\D/g, '') : '';
 	if (!safeEqualHex(sig.otpHash, hashOtp(sig.id, clean))) {
-		await db
-			.update(ispSignatures)
-			.set({otpAttempts: sql`${ispSignatures.otpAttempts} + 1`})
-			.where(eq(ispSignatures.id, sig.id));
-		const left = OTP_MAX_ATTEMPTS - sig.otpAttempts - 1;
-		throw new FormValidationError(left > 0 ? `That code is not right. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Too many attempts. Ask for a new code.');
+		const left = OTP_MAX_ATTEMPTS - slot.attempts;
+		throw new FormValidationError(left > 0 ? `That code is not right. ${left} attempt${left === 1 ? '' : 's'} left.` : TOO_MANY_CODES);
 	}
 
 	const {secret, sessionHash} = newSessionSecret();
-	await db
+	const [verified] = await db
 		.update(ispSignatures)
 		.set({otpHash: sessionHash, otpVerifiedAt: new Date(), otpExpiresAt: null, otpAttempts: 0})
-		.where(and(eq(ispSignatures.id, sig.id), eq(ispSignatures.status, 'pending')));
+		.where(and(eq(ispSignatures.id, sig.id), eq(ispSignatures.status, 'pending'), eq(ispSignatures.otpHash, sig.otpHash)))
+		.returning({id: ispSignatures.id});
+	if (!verified) throw new FormValidationError('That code is no longer valid. Ask for a new one.');
 	const resident = await db.query.residents.findFirst({where: eq(residents.id, sig.residentId), columns: {location: true}});
 	await logAudit({
 		clerkUserId: null,

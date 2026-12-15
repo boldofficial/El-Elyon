@@ -36,13 +36,34 @@ export interface SignatureSummary {
 	executed: boolean;
 }
 
+/**
+ * One record per participant. A participant who declined can be asked again
+ * (a new link or in-person signing makes a new row), so the decline only
+ * counts while nothing newer stands: a signature outranks a pending request,
+ * which outranks a decline. Rows not tied to a participant are kept as they are.
+ */
+function currentPerParticipant(records: SignatureRecord[], signedCurrent: (r: SignatureRecord) => boolean): SignatureRecord[] {
+	const loose: SignatureRecord[] = [];
+	const byParticipant = new Map<number, SignatureRecord[]>();
+	for (const r of records) {
+		if (r.participantIndex == null) loose.push(r);
+		else byParticipant.set(r.participantIndex, [...(byParticipant.get(r.participantIndex) ?? []), r]);
+	}
+	const rank = (r: SignatureRecord) => (signedCurrent(r) ? 0 : r.status === 'pending' ? 1 : r.status === 'signed' ? 2 : 3);
+	const picked = [...byParticipant.values()].map((rows) => [...rows].sort((a, b) => rank(a) - rank(b))[0]);
+	return [...loose, ...picked];
+}
+
 export function summarizeSignatures(
 	contentHash: string | null,
 	records: SignatureRecord[]
 ): SignatureSummary {
-	const live = records.filter((r) => r.status !== 'voided');
-	const required = live.filter((r) => r.required);
 	const signedCurrent = (r: SignatureRecord) => r.status === 'signed' && !!contentHash && r.contentHash === contentHash;
+	const live = currentPerParticipant(
+		records.filter((r) => r.status !== 'voided'),
+		signedCurrent
+	);
+	const required = live.filter((r) => r.required);
 
 	const requiredSigned = required.filter(signedCurrent);
 	const requiredDeclined = required.filter((r) => r.status === 'declined');

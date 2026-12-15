@@ -208,11 +208,14 @@ function FieldBlock({
 	}
 
 	const label = (
-		<label htmlFor={field.kind === 'repeat' || field.kind === 'list' ? undefined : id} className="mb-1 block text-sm font-medium text-gray-800">
-			{field.label}
-			{field.requiredToFinalize && <span className="ml-0.5 text-red-600" aria-hidden>*</span>}
-			{field.hint && <span className="ml-2 font-normal text-gray-500">{field.hint}</span>}
-		</label>
+		<>
+			{field.leadIn && <p className="mb-3 border-t border-gray-100 pt-3 text-sm font-semibold text-gray-700">{field.leadIn}</p>}
+			<label htmlFor={field.kind === 'repeat' || field.kind === 'list' ? undefined : id} className="mb-1 block text-sm font-medium text-gray-800">
+				{field.label}
+				{field.requiredToFinalize && <span className="ml-0.5 text-red-600" aria-hidden>*</span>}
+				{field.hint && <span className="ml-2 font-normal text-gray-500">{field.hint}</span>}
+			</label>
+		</>
 	);
 
 	if (field.kind === 'list') {
@@ -224,7 +227,7 @@ function FieldBlock({
 				<ol className="space-y-2">
 					{rows.map((item, i) => (
 						<li key={i} className="flex items-center gap-2">
-							<span className="w-6 shrink-0 text-right text-sm text-gray-500">{i + 1}.</span>
+							<span className="w-6 shrink-0 text-right text-sm text-gray-500">{field.bulleted ? '•' : `${i + 1}.`}</span>
 							<input
 								className={inputClass}
 								value={item}
