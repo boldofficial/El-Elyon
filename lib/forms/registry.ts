@@ -1,5 +1,5 @@
 import {FIRE_EVAC_FORM_KEY, FIRE_EVAC_FORM_REVISION, fireEvacAssessmentDef} from './fire-evac-assessment';
-import {ISP_FORM_KEY, ISP_FORM_REVISION, ispDaneAfhDef} from './isp-dane-afh';
+import {ISP_FORM_KEY, ISP_FORM_REVISION, ispDaneAfh2014Def, ispDaneAfhDef} from './isp-dane-afh';
 import type {FormDef} from './types';
 
 /**
@@ -7,7 +7,7 @@ import type {FormDef} from './types';
  * definition with a new revision and keep the old one here so existing
  * documents still render; new drafts use CURRENT_*.
  */
-const FORMS: FormDef[] = [fireEvacAssessmentDef, ispDaneAfhDef];
+const FORMS: FormDef[] = [fireEvacAssessmentDef, ispDaneAfhDef, ispDaneAfh2014Def];
 
 export const CURRENT_FIRE_EVAC_FORM = {key: FIRE_EVAC_FORM_KEY, revision: FIRE_EVAC_FORM_REVISION};
 export const CURRENT_ISP_FORM = {key: ISP_FORM_KEY, revision: ISP_FORM_REVISION};

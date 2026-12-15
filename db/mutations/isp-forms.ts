@@ -2,8 +2,9 @@ import {db} from '../index';
 import {guardians, ispFiles, ispSignatures, locations, residentAppointments, residents} from '../schema';
 import {and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql} from 'drizzle-orm';
 import {logAudit, requireCareAccess, residentInScope} from '@/lib/db-helpers';
-import {ispCopyForNewVersion, ispDaneAfhDef, ispFinalizeProblems, ispParticipants} from '@/lib/forms/isp-dane-afh';
-import {applyVisitsToIspHealth, ISP_VISIT_TYPES} from '@/lib/forms/isp-health-from-visits';
+import {ispCopyForNewVersion, ispDaneAfhDef, ispFinalizeProblems, ispParticipants, ispUpgradeData} from '@/lib/forms/isp-dane-afh';
+import {applyVisitsToIspHealth, ISP_VISIT_STATUSES, ISP_VISIT_TYPES} from '@/lib/forms/isp-health-from-visits';
+import {operationalToday} from '../queries/tasks';
 import {CURRENT_ISP_FORM, getFormDef} from '@/lib/forms/registry';
 import {computeContentHash, contentIntegrity} from '@/lib/forms/hash';
 import {FormValidationError, getText, normalizeFormData, type FormData} from '@/lib/forms/types';
@@ -141,10 +142,11 @@ export async function ispPrefill(clerkUserId: string, residentId: string) {
 		individual: resident.name,
 		adultFamilyHome: house?.name ?? resident.location
 	};
-	if (resident.caseManagerName) header.irisConsultant = resident.caseManagerName;
+	if (resident.caseManagerName) header.caseManager = resident.caseManagerName;
 
-	// Attended primary care / dental / vision visits fill the Health section's
-	// exam dates and providers, on a blank plan and on a review alike.
+	// Attended and upcoming visits fill the Health section's last/next visit
+	// dates and providers, on a blank plan and on a review alike.
+	const today = await operationalToday();
 	const visits = await db
 		.select({
 			type: residentAppointments.type,
@@ -156,12 +158,12 @@ export async function ispPrefill(clerkUserId: string, residentId: string) {
 		.where(
 			and(
 				eq(residentAppointments.residentId, residentId),
-				eq(residentAppointments.status, 'attended'),
+				inArray(residentAppointments.status, ISP_VISIT_STATUSES),
 				inArray(residentAppointments.type, ISP_VISIT_TYPES)
 			)
 		);
 
-	const blank = applyVisitsToIspHealth(normalizeFormData(ispDaneAfhDef, {header, participants: {people}}), visits);
+	const blank = applyVisitsToIspHealth(normalizeFormData(ispDaneAfhDef, {header, participants: {people}}), visits, today);
 
 	// Latest finalized in-app plan (active first) to start a review from.
 	const [source] = await db
@@ -171,17 +173,60 @@ export async function ispPrefill(clerkUserId: string, residentId: string) {
 		.orderBy(sql`case when ${ispFiles.status} = 'active' then 0 else 1 end`, desc(ispFiles.finalizedAt))
 		.limit(1);
 
+	// A plan made with an older layout is rearranged into the current one, so a
+	// review still starts from everything it said.
+	const sourceData = source ? withProfileHeader(inCurrentLayout(source), resident.caseManagerName) : null;
+
 	return {
 		blank,
 		fromCurrent:
-			source && source.formKey === CURRENT_ISP_FORM.key
+			source && sourceData
 				? {
 						sourceId: source.id,
 						sourceLabel: source.versionLabel,
-						data: applyVisitsToIspHealth(ispCopyForNewVersion(source.formData as FormData), visits)
+						data: applyVisitsToIspHealth(ispCopyForNewVersion(sourceData), visits, today)
 					}
 				: null
 	};
+}
+
+/**
+ * Case manager from the resident's profile when the last plan has none. Plans
+ * in the old layout had one "IRIS consultant" line that the app filled with
+ * the case manager, so a copy of that name is not kept as an IRIS consultant.
+ */
+function withProfileHeader(data: FormData | null, caseManagerName: string | null | undefined): FormData | null {
+	if (!data) return null;
+	const header = {...(data.header ?? {})};
+	const profile = caseManagerName?.trim() ?? '';
+	if (!getText(data, 'header', 'caseManager') && profile) header.caseManager = profile;
+	const iris = getText(data, 'header', 'irisConsultant');
+	if (iris && iris.toLowerCase() === String(header.caseManager ?? '').trim().toLowerCase()) delete header.irisConsultant;
+	return {...data, header};
+}
+
+/** A stored plan's answers in the current ISP layout, or null if they cannot be carried over. */
+function inCurrentLayout(row: {formKey: string | null; formRevision: string | null; formData: unknown}): FormData | null {
+	if (row.formKey !== CURRENT_ISP_FORM.key || !row.formData) return null;
+	const upgraded = ispUpgradeData(row.formData as FormData, row.formRevision);
+	if (!upgraded) return null;
+	try {
+		return normalizeFormData(ispDaneAfhDef, upgraded);
+	} catch (err) {
+		console.error('Could not carry ISP answers into the current layout', err);
+		return null;
+	}
+}
+
+/** Another plan's answers in this plan's layout, for "what changed", or null. */
+function comparableData(
+	row: {formKey: string | null; formRevision: string | null},
+	other: {formKey: string | null; formRevision: string | null; formData: unknown}
+): FormData | null {
+	if (other.formKey !== row.formKey || !other.formData) return null;
+	if (other.formRevision === row.formRevision) return other.formData as FormData;
+	// Only older -> current can be lined up; anything else is not compared.
+	return row.formRevision === CURRENT_ISP_FORM.revision ? inCurrentLayout(other) : null;
 }
 
 function defaultLabel(data: FormData) {
@@ -251,9 +296,8 @@ export async function getIspForm(clerkUserId: string, id: string) {
 		const active = await db.query.ispFiles.findFirst({
 			where: and(eq(ispFiles.residentId, row.residentId), eq(ispFiles.status, 'active'), isNotNull(ispFiles.formData))
 		});
-		if (active && active.id !== row.id && active.formKey === row.formKey) {
-			compareTo = {label: `the current plan (${active.versionLabel})`, data: active.formData as FormData};
-		}
+		const data = active && active.id !== row.id ? comparableData(row, active) : null;
+		if (active && data) compareTo = {label: `the current plan (${active.versionLabel})`, data};
 	} else {
 		const [previous] = await db
 			.select()
@@ -261,9 +305,8 @@ export async function getIspForm(clerkUserId: string, id: string) {
 			.where(and(eq(ispFiles.residentId, row.residentId), eq(ispFiles.status, 'archived'), isNotNull(ispFiles.formData)))
 			.orderBy(desc(ispFiles.archivedAt))
 			.limit(1);
-		if (previous && previous.formKey === row.formKey) {
-			compareTo = {label: `the previous plan (${previous.versionLabel})`, data: previous.formData as FormData};
-		}
+		const data = previous ? comparableData(row, previous) : null;
+		if (previous && data) compareTo = {label: `the previous plan (${previous.versionLabel})`, data};
 	}
 
 	return {
@@ -332,7 +375,7 @@ export async function finalizeIspDraft(clerkUserId: string, id: string) {
 	if (!def) throw new FormStateError('Unknown form revision');
 
 	const formData = normalizeFormData(def, row.formData);
-	const problems = ispFinalizeProblems(formData);
+	const problems = ispFinalizeProblems(formData, def);
 	if (problems.length) throw new FormValidationError('Finish the plan before finalizing', problems);
 
 	const contentHash = computeContentHash(def.key, def.revision, formData);

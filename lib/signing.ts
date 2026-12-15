@@ -5,13 +5,14 @@ import {createHash, randomBytes, randomInt, timingSafeEqual} from 'node:crypto';
  *
  * Remote signing is guarded three ways: a 256-bit link token (only its hash is
  * stored), a 6-digit code emailed separately (hash stored, 10-minute expiry,
- * 5 attempts), and after the code is verified a short-lived session secret
+ * 10 wrong guesses per link, whatever the number of codes), and after the code is verified a short-lived session secret
  * kept in an httpOnly cookie (its hash replaces the code hash on the row).
  */
 
 export const SIGN_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const OTP_TTL_MS = 10 * 60 * 1000;
-export const OTP_MAX_ATTEMPTS = 5;
+/** Wrong codes allowed per link, across every code sent for it; a new link resets it. */
+export const OTP_MAX_ATTEMPTS = 10;
 export const OTP_RESEND_GAP_MS = 60 * 1000;
 export const SIGN_SESSION_TTL_MS = 60 * 60 * 1000;
 export const LINK_RESEND_GAP_MS = 10 * 60 * 1000;

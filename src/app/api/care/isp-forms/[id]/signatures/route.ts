@@ -4,6 +4,11 @@ import {markSignatureOptional, sendSigningLink, signInPerson} from '@/db/mutatio
 import {formErrorResponse} from '@/lib/forms/errors';
 import {clientIp, parseSignatureInput} from '@/lib/signing';
 
+/** Only an explicit true/false changes whether a participant must sign; left out, the last choice stands. */
+function requiredFlag(value: unknown): boolean | undefined {
+	return typeof value === 'boolean' ? value : undefined;
+}
+
 /**
  * POST — collect a signature on a finalized in-app ISP.
  *   {action: 'in_person', participantIndex, consent, signatureKind, signatureImage | typedSignature, deviceId?}
@@ -24,7 +29,7 @@ export async function POST(req: NextRequest, {params}: {params: Promise<{id: str
 			const saved = await signInPerson(
 				userId,
 				id,
-				{participantIndex: body.participantIndex, signature: signature.value, consent: body.consent === true, required: body.required !== false},
+				{participantIndex: body.participantIndex, signature: signature.value, consent: body.consent === true, required: requiredFlag(body.required)},
 				{ip: clientIp(req.headers), userAgent: req.headers.get('user-agent'), deviceId: typeof body.deviceId === 'string' ? body.deviceId : null}
 			);
 			return NextResponse.json(saved, {status: 201});
@@ -33,7 +38,7 @@ export async function POST(req: NextRequest, {params}: {params: Promise<{id: str
 			const saved = await sendSigningLink(userId, id, {
 				participantIndex: body.participantIndex,
 				email: body.email,
-				required: body.required !== false
+				required: requiredFlag(body.required)
 			});
 			return NextResponse.json(saved, {status: 201});
 		}

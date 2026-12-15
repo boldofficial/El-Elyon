@@ -217,7 +217,7 @@ function IspPlanScreen({id, onClose, onChanged}: IspPlanProps) {
 						}
 					: undefined
 			}
-			finalizeProblems={ispFinalizeProblems}
+			finalizeProblems={(d) => ispFinalizeProblems(d, def)}
 			finalizeLabel="Finalize for signing"
 			finalizeConfirm="Finalize this plan? Its text is sealed so every signature is tied to exactly this version. Later changes need a new version."
 			onFinalize={

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {canonicalJson, signedContent} from './canonical';
 import {computeContentHash, contentIntegrity} from './hash';
 import {fireEvacAssessmentDef, fireEvacFinalizeProblems} from './fire-evac-assessment';
-import {ispCopyForNewVersion, ispDaneAfhDef, ispFinalizeProblems, ispParticipants} from './isp-dane-afh';
+import {ispCopyForNewVersion, ispDaneAfh2014Def, ispDaneAfhDef, ispFinalizeProblems, ispParticipants, ispUpgradeData} from './isp-dane-afh';
 import {getFormDef, CURRENT_FIRE_EVAC_FORM, CURRENT_ISP_FORM} from './registry';
 import {decideActivation, summarizeSignatures, type SignatureRecord} from './signatures';
 import {FormValidationError, diffFormData, displayValue, normalizeFormData, sectionProgress, type FormData} from './types';
@@ -39,15 +39,15 @@ test('contentIntegrity detects edits after finalize', () => {
 
 test('normalizeFormData trims, drops empties and rejects unknown fields', () => {
 	const out = normalizeFormData(ispDaneAfhDef, {
-		header: {individual: '  Test Person  ', irisConsultant: '   '},
+		header: {individual: '  Test Person  ', caseManager: '   '},
 		goals: {goals: ['Walk daily', '  ', 'Cook a meal ']},
-		backup: {respiteProviders: [{name: '', phone: ''}, {name: 'Respite One', phone: ' 555-0100 '}]},
+		participants: {people: [{name: '', role: ''}, {name: ' Case Example ', role: 'case_manager', title: ' Case Manager '}]},
 		weapons: {details: ''}
 	});
 	assert.deepEqual(out, {
 		header: {individual: 'Test Person'},
 		goals: {goals: ['Walk daily', 'Cook a meal']},
-		backup: {respiteProviders: [{name: 'Respite One', phone: '555-0100'}]}
+		participants: {people: [{name: 'Case Example', role: 'case_manager', title: 'Case Manager'}]}
 	});
 
 	assert.throws(() => normalizeFormData(ispDaneAfhDef, {header: {surprise: 'x'}}), FormValidationError);
@@ -61,7 +61,7 @@ test('normalizeFormData trims, drops empties and rejects unknown fields', () => 
 });
 
 test('normalized data hashes the same however it was typed', () => {
-	const messy = normalizeFormData(ispDaneAfhDef, {header: {individual: ' Test Person', irisConsultant: ''}});
+	const messy = normalizeFormData(ispDaneAfhDef, {header: {individual: ' Test Person', caseManager: ''}});
 	const clean = normalizeFormData(ispDaneAfhDef, {header: {individual: 'Test Person'}});
 	assert.equal(computeContentHash('k', '1', messy), computeContentHash('k', '1', clean));
 });
@@ -117,14 +117,17 @@ test('ISP finalize checks header, plan dates and participants', () => {
 		participants: {people: [{name: 'Test Person', role: 'resident'}, {name: 'Guardian Example', role: 'guardian', email: 'g@example.com'}]}
 	};
 	assert.deepEqual(ispFinalizeProblems(ok), []);
-	assert.deepEqual(ispFinalizeProblems({...ok, participants: {}}), ['Participants: add at least 1 participant']);
+	const P = 'People participating in this support plan';
+	assert.deepEqual(ispFinalizeProblems({...ok, participants: {}}), [`${P}: add at least 1 participant`]);
 	assert.deepEqual(ispFinalizeProblems({...ok, header: {...ok.header, planEnd: '2026-06'}}), [
 		'Plan details: plan end is before plan start'
 	]);
 	assert.deepEqual(
 		ispFinalizeProblems({...ok, participants: {people: [{name: 'No Role'}, {role: 'guardian', email: 'bad'}]}}),
-		['Participants: No Role needs a role', 'Participants: row 2 needs a name', 'Participants: row 2 has an invalid email']
+		[`${P}: No Role needs a role`, `${P}: row 2 needs a name`, `${P}: row 2 has an invalid email`]
 	);
+	// A plan made with the older layout is checked against that layout.
+	assert.deepEqual(ispFinalizeProblems({...ok, participants: {}}, ispDaneAfh2014Def), ['Participants: add at least 1 participant']);
 	assert.deepEqual(
 		ispParticipants(ok).map((p) => [p.index, p.role]),
 		[
@@ -169,12 +172,14 @@ test('diffFormData lists only changed fields, in form order, with readable value
 
 test('sectionProgress counts answered fields', () => {
 	const progress = sectionProgress(ispDaneAfhDef, {header: {individual: 'X', planStart: '2026-12'}});
-	assert.deepEqual(progress[0], {sectionId: 'header', filled: 2, total: 5});
+	assert.deepEqual(progress[0], {sectionId: 'header', filled: 2, total: 6});
 });
 
 test('registry resolves current forms and unknown revisions', () => {
 	assert.equal(getFormDef(CURRENT_ISP_FORM.key, CURRENT_ISP_FORM.revision), ispDaneAfhDef);
 	assert.equal(getFormDef(CURRENT_FIRE_EVAC_FORM.key, CURRENT_FIRE_EVAC_FORM.revision), fireEvacAssessmentDef);
+	assert.equal(getFormDef(CURRENT_ISP_FORM.key, '2014-06'), ispDaneAfh2014Def, 'plans made with the first layout still render');
+	assert.notEqual(CURRENT_ISP_FORM.revision, '2014-06');
 	assert.equal(getFormDef(CURRENT_ISP_FORM.key, '1999-01'), null);
 	assert.equal(getFormDef(null, null), null);
 });
@@ -196,11 +201,11 @@ function sig(partial: Partial<SignatureRecord>): SignatureRecord {
 
 test('summarizeSignatures counts required signatures on the current content only', () => {
 	const s = summarizeSignatures('h1', [
-		sig({status: 'signed', signerRole: 'resident', signedAt: '2026-12-01'}),
-		sig({status: 'signed', contentHash: 'old', signerRole: 'guardian'}),
-		sig({status: 'declined', signerRole: 'iris_consultant'}),
-		sig({status: 'voided'}),
-		sig({status: 'signed', required: false, signerRole: 'other'})
+		sig({participantIndex: 0, status: 'signed', signerRole: 'resident', signedAt: '2026-12-01'}),
+		sig({participantIndex: 1, status: 'signed', contentHash: 'old', signerRole: 'guardian'}),
+		sig({participantIndex: 2, status: 'declined', signerRole: 'iris_consultant'}),
+		sig({participantIndex: 3, status: 'voided'}),
+		sig({participantIndex: 4, status: 'signed', required: false, signerRole: 'other'})
 	]);
 	assert.equal(s.requiredCount, 3);
 	assert.deepEqual(s.requiredSigned.map((r) => r.signerRole), ['resident']);
@@ -212,6 +217,21 @@ test('summarizeSignatures counts required signatures on the current content only
 	assert.equal(summarizeSignatures('h1', [sig({status: 'signed'})]).executed, true);
 	assert.equal(summarizeSignatures('h1', []).executed, false, 'nobody asked to sign is not "executed"');
 	assert.equal(summarizeSignatures(null, [sig({status: 'signed'})]).executed, false);
+});
+
+test('a participant who declined and was asked again counts by their newest answer', () => {
+	const declined = sig({status: 'declined', signerName: 'Guardian Example'});
+	const signedLater = summarizeSignatures('h1', [declined, sig({status: 'signed', signedAt: '2026-12-10'})]);
+	assert.equal(signedLater.executed, true);
+	assert.equal(signedLater.requiredCount, 1);
+	assert.deepEqual(signedLater.requiredDeclined, []);
+	assert.deepEqual(decideActivation(signedLater).warnings, []);
+
+	const askedAgain = summarizeSignatures('h1', [declined, sig({status: 'pending'})]);
+	assert.deepEqual(decideActivation(askedAgain).warnings, ['Signer (guardian) has not signed yet'], 'waiting again, not declined');
+
+	const stillDeclined = summarizeSignatures('h1', [declined, sig({status: 'voided'})]);
+	assert.equal(stillDeclined.requiredDeclined.length, 1, 'cancelling a new request leaves the decline standing');
 });
 
 test('displayValue formats months and dates without time zone drift', () => {
@@ -226,10 +246,10 @@ test('displayValue formats months and dates without time zone drift', () => {
 test('decideActivation leaves signature gaps to the manager but lists every one', () => {
 	const gaps = decideActivation(
 		summarizeSignatures('h1', [
-			sig({status: 'signed', signerName: 'Test Resident', signerRole: 'resident', signedAt: '2026-12-01'}),
-			sig({status: 'pending', signerName: 'Test Guardian', signerRole: 'guardian'}),
-			sig({status: 'declined', signerName: 'Test Consultant', signerRole: 'iris_consultant'}),
-			sig({status: 'pending', signerName: 'Optional Person', signerRole: 'other', required: false})
+			sig({participantIndex: 0, status: 'signed', signerName: 'Test Resident', signerRole: 'resident', signedAt: '2026-12-01'}),
+			sig({participantIndex: 1, status: 'pending', signerName: 'Test Guardian', signerRole: 'guardian'}),
+			sig({participantIndex: 2, status: 'declined', signerName: 'Test Consultant', signerRole: 'iris_consultant'}),
+			sig({participantIndex: 3, status: 'pending', signerName: 'Optional Person', signerRole: 'other', required: false})
 		])
 	);
 	assert.equal(gaps.canActivate, true, 'signatures never block: the supervisor or admin decides');
@@ -238,4 +258,85 @@ test('decideActivation leaves signature gaps to the manager but lists every one'
 
 	const done = decideActivation(summarizeSignatures('h1', [sig({status: 'signed', signerRole: 'resident', signedAt: '2026-12-01'})]));
 	assert.deepEqual(done, {canActivate: true, blockers: [], warnings: []});
+});
+
+test('ISP follows the standard template: sections in order, household holds the four chores', () => {
+	assert.deepEqual(
+		ispDaneAfhDef.sections.map((s) => s.title),
+		[
+			'Plan details',
+			'Daily routine, likes and dislikes',
+			'Section 2 – Assistance with Activities of Daily Living',
+			'Section 3 – Household Tasks',
+			'Section 4 – Health Care Needs',
+			'Section 5 – Personal Supervision and Support',
+			'Section 6 – Transportation Needs',
+			'Section 7 – Back-Up Plan',
+			'Section 8 – Weapons',
+			'Section 9 – Personal Goals',
+			'People participating in this support plan'
+		]
+	);
+	const keys = (id: string) => ispDaneAfhDef.sections.find((s) => s.id === id)!.fields.map((f) => f.key);
+	assert.deepEqual(keys('household'), ['compensationWork', 'shopping', 'mealPreparation', 'laundry', 'cleaning', 'clinicalSummary']);
+	assert.ok(!keys('adls').includes('shopping'));
+	assert.deepEqual(keys('header'), ['individual', 'adultFamilyHome', 'caseManager', 'irisConsultant', 'planStart', 'planEnd']);
+	const otherProviders = ispDaneAfhDef.sections.find((s) => s.id === 'health')!.fields.find((f) => f.key === 'otherProviders');
+	assert.equal(otherProviders?.kind, 'repeat', 'anyone filling the form can add providers');
+	for (const k of ['nextPhysical', 'nextDentalVisit', 'nextEyeExam']) {
+		const f = ispDaneAfhDef.sections.find((s) => s.id === 'health')!.fields.find((x) => x.key === k);
+		assert.ok(f && !f.requiredToFinalize, `${k} is optional`);
+	}
+	// The appointment prefill writes these; they must survive the realignment.
+	for (const k of ['primaryDoctor', 'lastPhysical', 'dentist', 'lastDentalExam', 'eyeProvider', 'lastEyeExam']) {
+		assert.ok(keys('health').includes(k), `health.${k}`);
+	}
+	// On screen every label is distinct, so change lists and errors are unambiguous.
+	const labels = ispDaneAfhDef.sections.flatMap((s) => s.fields.map((f) => `${s.id}:${f.label}`));
+	assert.equal(new Set(labels).size, labels.length);
+});
+
+test('a 2014-layout plan carries into the current layout without losing answers', () => {
+	const old: FormData = {
+		header: {individual: 'Test Person', adultFamilyHome: 'Maple House', irisConsultant: 'Case Example', planStart: '2026-06', planEnd: '2026-11'},
+		routine: {likes: '- Music\n- Walks\n\n3. Puzzles'},
+		adls: {bathing: 'Standby assist', shopping: 'Goes with staff', laundry: 'Folds own clothes'},
+		household: {tasks: 'Sets the table', compensation: 'None'},
+		health: {
+			primaryDoctor: 'Dr. Example',
+			currentConcerns: 'Watch blood pressure',
+			conditionPlans: [{title: 'Diabetes', goal: 'Stable sugars', protocol: 'Check before meals'}]
+		},
+		supervision: {requires24h: 'no', detail: 'Alone up to 2 hours', unsupervised: 'At home only'},
+		backup: {plan: 'Relief staff', respiteProviders: [{name: 'Respite One', phone: '555-0100'}]},
+		goals: {goals: ['Walk daily']},
+		participants: {people: [{name: 'Test Person', role: 'resident'}]}
+	};
+	const up = normalizeFormData(ispDaneAfhDef, ispUpgradeData(old, '2014-06')!);
+	assert.equal(up.header.irisConsultant, 'Case Example', 'kept as written; the prefill compares it with the profile');
+	assert.deepEqual(up.routine.likes, ['Music', 'Walks', 'Puzzles']);
+	assert.deepEqual(up.adls, {bathing: 'Standby assist'});
+	assert.equal(up.household.shopping, 'Goes with staff');
+	assert.equal(up.household.laundry, 'Folds own clothes');
+	assert.equal(up.household.compensationWork, 'Sets the table\n\nCompensation: None');
+	assert.match(up.health.currentConcerns as string, /^Watch blood pressure\n\nCondition: Diabetes\nGoal: Stable sugars\nProtocol: Check before meals$/);
+	assert.equal(up.supervision.unsupervised, 'Supervision details: Alone up to 2 hours\n\nAt home only');
+	assert.equal(up.backup.plan, 'Relief staff\n\nRespite providers:\n- Respite One, 555-0100');
+	assert.deepEqual(up.goals.goals, ['Walk daily']);
+	assert.deepEqual(up.participants.people, [{name: 'Test Person', role: 'resident'}]);
+
+	assert.equal(ispUpgradeData(up, ispDaneAfhDef.revision), up, 'current data passes through');
+	assert.equal(ispUpgradeData(old, '1999-01'), null, 'unknown layouts are not guessed at');
+	// Old plans themselves still validate against their own definition.
+	assert.doesNotThrow(() => normalizeFormData(ispDaneAfh2014Def, old));
+});
+
+test('carrying over clips text that would overflow the current field', () => {
+	const long = 'x'.repeat(7000);
+	const up = normalizeFormData(
+		ispDaneAfhDef,
+		ispUpgradeData({household: {tasks: long, compensation: long}}, '2014-06')!
+	);
+	assert.equal((up.household.compensationWork as string).length, 8000);
+	assert.ok((up.household.compensationWork as string).endsWith('…'));
 });
