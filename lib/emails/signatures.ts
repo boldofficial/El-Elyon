@@ -3,11 +3,14 @@ import {escapePrintHtml as esc} from '@/components/shared/printDocument';
 
 /**
  * Emails for remote ISP signing. Neither email names the resident or includes
- * plan content: the link plus a separately emailed code is what unlocks the
- * document, so a forwarded or intercepted message alone reveals nothing.
+ * plan content (HIPAA: DECIDED 12/16, the resident's name stays out). The link
+ * plus a separately emailed code is what unlocks the document, so a forwarded
+ * or intercepted message alone reveals nothing about who the plan is for.
  */
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+// Created on first send: the Resend client throws without an API key, and
+// building an email (or importing this file in a test) needs none.
+let resend: Resend | null = null;
 const fromEmail = process.env.FROM_EMAIL || 'El Elyon <noreply@yourdomain.com>';
 const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3001';
 
@@ -28,6 +31,7 @@ async function send(to: string, subject: string, html: string) {
 		console.error('[signatures] RESEND_API_KEY not configured');
 		return {success: false as const, error: 'Email service not configured'};
 	}
+	resend ??= new Resend(process.env.RESEND_API_KEY);
 	const {error} = await resend.emails.send({from: fromEmail, to, subject, html});
 	if (error) {
 		console.error('[signatures] Resend error', error);
@@ -36,19 +40,32 @@ async function send(to: string, subject: string, html: string) {
 	return {success: true as const};
 }
 
-export async function sendSigningLinkEmail(args: {to: string; signerName: string; requestedBy: string; token: string; expiresAt: Date}) {
+export interface SigningLinkEmailArgs {
+	to: string;
+	signerName: string;
+	/** Name of the admin or supervisor sending the link. */
+	requestedBy: string;
+	token: string;
+	expiresAt: Date;
+}
+
+/** The link email's HTML, separate from sending so it can be tested. */
+export function signingLinkEmailHtml(args: Omit<SigningLinkEmailArgs, 'to'>) {
 	const url = signingUrl(args.token);
-	const html = shell(
+	return shell(
 		'Please review and sign an Individual Support Plan',
 		`<p>Hello ${esc(args.signerName)},</p>
-		<p>${esc(args.requestedBy)} at El Elyon has asked you to review and sign an Individual Support Plan you helped develop.</p>
+		<p>${esc(args.requestedBy)} at El Elyon has asked you to review and sign an Individual Support Plan.</p>
 		<p style="margin: 24px 0;"><a href="${esc(url)}" style="background: #2563eb; color: #fff; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block;">Review and sign</a></p>
 		<p>For your security we will email you a 6-digit code when you open the link. The link expires on ${esc(
 			args.expiresAt.toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'})
 		)}.</p>
 		<p style="font-size: 12px; color: #6b7280;">If the button does not work, copy this address into your browser:<br/>${esc(url)}</p>`
 	);
-	return send(args.to, 'Signature requested: Individual Support Plan', html);
+}
+
+export async function sendSigningLinkEmail(args: SigningLinkEmailArgs) {
+	return send(args.to, 'Signature requested: Individual Support Plan', signingLinkEmailHtml(args));
 }
 
 export async function sendSigningCodeEmail(args: {to: string; code: string}) {
