@@ -239,7 +239,8 @@ export default function WaterTemperatureWorkspace({canManage = false}: {canManag
 					<p className="mt-2 text-sm text-gray-600">
 						Record your current shift&rsquo;s check from the reminder banner at the top of the
 						portal. If a check was missed earlier this month, select its Missing cell below to
-						record it.
+						record it. You can also choose an earlier month to view or print it; past months
+						are read-only.
 					</p>
 				)}
 			</header>
@@ -305,15 +306,17 @@ export default function WaterTemperatureWorkspace({canManage = false}: {canManag
 							)}
 						</div>
 					</div>
-					{canManage && (
-						<button
-							type="button"
-							onClick={() => void printReport()}
-							disabled={!recordsReady || printing}
-							className="inline-flex min-h-10 items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300">
-							{printing ? 'Preparing sheet…' : 'Print monthly log'}
-						</button>
-					)}
+					{/* Everyone who can open the log can print the selected month.
+					    The sheet is built from the same records the grid loaded,
+					    so it never shows more than the server already returned
+					    to the caller. */}
+					<button
+						type="button"
+						onClick={() => void printReport()}
+						disabled={!recordsReady || printing}
+						className="inline-flex min-h-10 items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300">
+						{printing ? 'Preparing sheet…' : 'Print monthly log'}
+					</button>
 				</div>
 			</section>
 

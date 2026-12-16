@@ -488,9 +488,10 @@ export default function CarePortal() {
 				return <LifeSafetyDocuments />;
 			// Staff get this month's grid, where they can back-fill a missed
 			// check from the 1st through today; the current-shift entry action
-			// stays on U4's persistent reminder banner. Supervisors and delegated
-			// document managers additionally get any month, print, correction,
-			// and void controls. The server enforces the same boundary
+			// stays on U4's persistent reminder banner. Staff can also open and
+			// print any month at their houses (read-only outside this month).
+			// Supervisors and delegated document managers additionally get
+			// correction, void, and any-date manual entry controls. The server enforces the same boundary
 			// independently (R11/R18).
 			case 'water-temperature':
 				return (
