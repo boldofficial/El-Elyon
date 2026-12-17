@@ -3,6 +3,7 @@
 import React, {useEffect, useMemo, useState} from "react";
 import SharedLogsTable from "@/components/care/SharedLogsTable";
 import RecordMissedShiftForm from "@/components/supervisor/RecordMissedShiftForm";
+import OpenShiftsPanel from "@/components/supervisor/OpenShiftsPanel";
 
 interface ShiftRecord {
   shiftId: string;
@@ -15,6 +16,9 @@ interface ShiftRecord {
   /** Set when a supervisor recorded the shift after a missed clock-in. */
   enteredByName?: string | null;
   enteredAt?: string | null;
+  /** Set when a supervisor clocked the shift out after a missed clock-out. */
+  clockedOutByName?: string | null;
+  clockedOutAt?: string | null;
   durationMs: number;
   logCount: number;
   activityCount: number;
@@ -126,6 +130,11 @@ export default function SupervisorShiftHistory() {
           </button>
         )}
       </div>
+
+      <OpenShiftsPanel
+        reloadKey={reloadKey}
+        onChanged={() => setReloadKey((key) => key + 1)}
+      />
 
       {showMissedShiftForm && (
         <RecordMissedShiftForm
@@ -243,7 +252,17 @@ export default function SupervisorShiftHistory() {
                                   </div>
                                 )}
                               </td>
-                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{shift.clockOutTime ? formatDateTime(shift.clockOutTime) : "Still working"}</td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                                {shift.clockOutTime ? formatDateTime(shift.clockOutTime) : "Still clocked in"}
+                                {shift.clockedOutByName && (
+                                  <div className="mt-1">
+                                    <span className="inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                                      Missed clock-out · entered by {shift.clockedOutByName}
+                                      {shift.clockedOutAt ? ` on ${new Date(shift.clockedOutAt).toLocaleDateString()}` : ""}
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
                               <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{formatDurationHours(shift.durationMs)}h</td>
                               <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
                                 {shift.logCount > 0 ? (
