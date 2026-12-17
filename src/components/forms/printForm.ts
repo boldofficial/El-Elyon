@@ -50,6 +50,22 @@ export interface FormPrintInput {
 
 const e = escapePrintHtml;
 
+/**
+ * Screen-only styles. The same HTML is shown in a frame (signing page,
+ * inspector viewer) before anyone prints it, and @page margins only apply on
+ * paper, so on screen it is laid out as a white letter-size page with margins.
+ * Printing is unaffected.
+ */
+const SCREEN_CSS = `
+		@media screen {
+			html { background: #eef0f3; }
+			body { max-width: 216mm; margin: 6mm auto; padding: 14mm 16mm; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
+		}
+		@media screen and (max-width: 640px) {
+			html { background: #fff; }
+			body { margin: 0; padding: 5mm 4mm; box-shadow: none; }
+		}`;
+
 function defaultFormat(iso: string) {
 	return new Date(iso).toLocaleString(undefined, {
 		year: 'numeric',
@@ -408,6 +424,18 @@ function buildDocumentHtml(input: FormPrintInput): string {
 		.alert { color: #b00020; font-weight: 700; }
 		.ok { color: #1b5e20; }
 		.footer { margin-top: 6mm; padding-top: 1.5mm; border-top: 0.25mm solid #999; font-size: 7.5pt; color: #444; }
+		${SCREEN_CSS}
+		@media screen {
+			.hl { font-size: 12pt; margin-bottom: 2.5mm; }
+			.head { margin-bottom: 5mm; }
+			.lh { margin-left: 0; margin-right: 0; }
+		}
+		@media screen and (max-width: 640px) {
+			html, body { font-size: 10.5pt; }
+			.hl { font-size: 11pt; }
+			.lh2 { font-size: 7.5pt; }
+			.who { width: 55%; }
+		}
 	</style>
 </head>
 <body>
@@ -496,6 +524,7 @@ export function buildFormPrintHtml(input: FormPrintInput): string {
 		.alert { color: #b00020; font-weight: 700; }
 		.ok { color: #1b5e20; }
 		.footer { margin-top: 4mm; padding-top: 1.5mm; border-top: 0.25mm solid #999; font-size: 7pt; color: #444; }
+		${SCREEN_CSS}
 	</style>
 </head>
 <body>
