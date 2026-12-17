@@ -656,7 +656,12 @@ export default function CarePortal() {
 							<div className="text-xs font-semibold text-blue-300 uppercase tracking-wider mb-3 px-3">
 								Supervisor Tools
 							</div>
-							{supervisorItems.map((item) => (
+							{supervisorItems.map((item) => {
+								// Shift History stays open off shift: it is where a supervisor
+								// fixes a missed clock-in or clocks out someone who forgot,
+								// often from home or the office.
+								const locked = !isClockedIn && item.id !== 'shift-history';
+								return (
 								<button
 									key={item.id}
 									onClick={() => handleNavigation(item.id)}
@@ -664,9 +669,9 @@ export default function CarePortal() {
 										activeView === item.id
 											? 'text-white'
 											: 'text-blue-200 hover:bg-white/10'
-									} ${!isClockedIn ? 'opacity-50 cursor-not-allowed' : ''}`}
+									} ${locked ? 'opacity-50 cursor-not-allowed' : ''}`}
 									style={activeView === item.id ? {backgroundColor: '#3b82f6'} : {}}
-									disabled={!isClockedIn}>
+									disabled={locked}>
 									<span className="text-lg mr-3">{item.icon}</span>
 									<div className="flex-1 min-w-0">
 										<div className="font-medium">{item.label}</div>
@@ -675,7 +680,8 @@ export default function CarePortal() {
 										</div>
 									</div>
 								</button>
-							))}
+								);
+							})}
 						</div>
 					)}
 

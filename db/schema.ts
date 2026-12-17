@@ -269,7 +269,11 @@ export const shifts = pgTable(
 		// because the worker forgot to clock in (see lib/missed-shift.ts).
 		// Null on every real clock-in.
 		enteredBy: varchar('entered_by', {length: 255}),
-		enteredAt: timestamp('entered_at')
+		enteredAt: timestamp('entered_at'),
+		// Set only when a supervisor or admin closed a shift the worker forgot
+		// to clock out of (see lib/shift-clock-out.ts). Null on a normal clock-out.
+		clockedOutBy: varchar('clocked_out_by', {length: 255}),
+		clockedOutAt: timestamp('clocked_out_at')
 	},
 	(table) => ({
 		clerkUserIdIdx: index('shifts_clerk_user_id_idx').on(table.clerkUserId),

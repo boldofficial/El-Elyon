@@ -89,9 +89,14 @@ export async function GET(req: NextRequest) {
 			}
 		}
 
-		// Names for shifts a supervisor recorded after a missed clock-in.
+		// Names for shifts a supervisor recorded after a missed clock-in, or
+		// clocked out after the worker forgot to.
 		const enteredByIds = Array.from(
-			new Set(scopedShifts.map((row) => row.shift.enteredBy).filter(Boolean) as string[])
+			new Set(
+				scopedShifts
+					.flatMap((row) => [row.shift.enteredBy, row.shift.clockedOutBy])
+					.filter(Boolean) as string[]
+			)
 		);
 		const enteredByNames = new Map<string, string>();
 		if (enteredByIds.length > 0) {
@@ -118,6 +123,10 @@ export async function GET(req: NextRequest) {
 					? enteredByNames.get(row.shift.enteredBy) || 'Unknown'
 					: null,
 				enteredAt: row.shift.enteredAt,
+				clockedOutByName: row.shift.clockedOutBy
+					? enteredByNames.get(row.shift.clockedOutBy) || 'Unknown'
+					: null,
+				clockedOutAt: row.shift.clockedOutAt,
 				durationMs: row.shift.clockOutTime
 					? new Date(row.shift.clockOutTime).getTime() -
 					  new Date(row.shift.clockInTime).getTime()

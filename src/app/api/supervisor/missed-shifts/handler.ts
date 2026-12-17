@@ -140,6 +140,25 @@ export function createMissedShiftHandlers(deps: MissedShiftDependencies) {
 			times.clockOutTime
 		);
 		if (overlapsExistingShift(times, existing, current)) {
+			// An open shift counts as running until now, so one the worker forgot
+			// to clock out of blocks every missed shift after it. Say so, rather
+			// than leave the supervisor guessing.
+			const forgotten = existing.find(
+				(shift) => !shift.clockOutTime && shift.clockInTime.getTime() < times.clockOutTime.getTime()
+			);
+			if (forgotten) {
+				const since = forgotten.clockInTime.toLocaleString('en-US', {
+					timeZone,
+					month: 'short',
+					day: 'numeric',
+					hour: 'numeric',
+					minute: '2-digit',
+				});
+				return error(
+					409,
+					`This staff member is still clocked in from ${since} and never clocked out. Clock that shift out under "Still clocked in" first, then record this one.`
+				);
+			}
 			return error(409, 'This staff member already has a shift during those times');
 		}
 

@@ -26,6 +26,7 @@ import AdminPrivilegesWorkspace from './AdminPrivilegesWorkspace';
 import InspectorAccessWorkspace from './InspectorAccessWorkspace';
 import StaffDirectoryWorkspace from '../shared/StaffDirectoryWorkspace';
 import TasksWorkspace from '../shared/TasksWorkspace';
+import SupervisorShiftHistory from '../supervisor/SupervisorShiftHistory';
 import OverdueTasksBanner from '../shared/OverdueTasksBanner';
 
 
@@ -138,6 +139,9 @@ export default function AdminPortal() {
 				return <WaterTemperatureWorkspace canManage />;
 			case 'care-logs':
 				return <CareLogsWorkspace />;
+			// Clock out staff who forgot, and record missed shifts.
+			case 'shift-history':
+				return <SupervisorShiftHistory />;
 			case 'tasks':
 				return <TasksWorkspace />;
 			case 'inspector-access':

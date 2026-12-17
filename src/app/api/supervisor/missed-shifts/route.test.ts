@@ -129,6 +129,18 @@ test('a shift overlapping one the worker already has gets 409', async () => {
 	assert.deepEqual(inserted, []);
 });
 
+test('a shift blocked by a forgotten clock-out says so and points to clocking it out', async () => {
+	const {POST, inserted} = handlersFor('sup-1', [
+		// Clocked in Oct 1 at 7 AM Chicago and never clocked out.
+		{clockInTime: new Date('2026-10-01T12:00:00.000Z'), clockOutTime: null},
+	]);
+	const res = await POST(post(form));
+
+	assert.equal(res.status, 409);
+	assert.match((await res.json()).error, /still clocked in from Oct 1, 7:00 AM.*Still clocked in/);
+	assert.deepEqual(inserted, []);
+});
+
 test('unknown staff gets 404 and an inactive house gets 400', async () => {
 	const {POST} = handlersFor('admin-1');
 	assert.equal((await POST(post({...form, staffId: 'nobody'}))).status, 404);
