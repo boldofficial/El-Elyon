@@ -2,7 +2,7 @@ import {Resend} from 'resend';
 import {escapePrintHtml as esc} from '@/components/shared/printDocument';
 
 /**
- * Emails for remote ISP signing. Neither email names the resident or includes
+ * Emails for remote ISP signing and signed copies. No email names the resident or includes
  * plan content (HIPAA: DECIDED 12/16, the resident's name stays out). The link
  * plus a separately emailed code is what unlocks the document, so a forwarded
  * or intercepted message alone reveals nothing about who the plan is for.
@@ -16,6 +16,10 @@ const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3001';
 
 export function signingUrl(token: string) {
 	return `${baseUrl}/sign/${token}`;
+}
+
+export function copyUrl(token: string) {
+	return `${baseUrl}/copy/${token}`;
 }
 
 function shell(title: string, body: string) {
@@ -68,12 +72,41 @@ export async function sendSigningLinkEmail(args: SigningLinkEmailArgs) {
 	return send(args.to, 'Signature requested: Individual Support Plan', signingLinkEmailHtml(args));
 }
 
-export async function sendSigningCodeEmail(args: {to: string; code: string}) {
+export interface SignedCopyEmailArgs {
+	to: string;
+	recipientName: string;
+	/** Name of the admin or supervisor sending the copy. */
+	sentBy: string;
+	token: string;
+	expiresAt: Date;
+}
+
+/** The signed-copy email's HTML. Names no resident and carries no plan content. */
+export function signedCopyEmailHtml(args: Omit<SignedCopyEmailArgs, 'to'>) {
+	const url = copyUrl(args.token);
+	return shell(
+		'Your signed copy of an Individual Support Plan',
+		`<p>Hello ${esc(args.recipientName)},</p>
+		<p>${esc(args.sentBy)} at El Elyon has sent you a copy of the Individual Support Plan you signed.</p>
+		<p style="margin: 24px 0;"><a href="${esc(url)}" style="background: #2563eb; color: #fff; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block;">View and download</a></p>
+		<p>For your security we will email you a 6-digit code when you open the link. The link expires on ${esc(
+			args.expiresAt.toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'})
+		)}; save a copy before then.</p>
+		<p style="font-size: 12px; color: #6b7280;">If the button does not work, copy this address into your browser:<br/>${esc(url)}</p>`
+	);
+}
+
+export async function sendSignedCopyEmail(args: SignedCopyEmailArgs) {
+	return send(args.to, 'Your signed copy: Individual Support Plan', signedCopyEmailHtml(args));
+}
+
+export async function sendSigningCodeEmail(args: {to: string; code: string; purpose?: 'sign' | 'copy'}) {
+	const copy = args.purpose === 'copy';
 	const html = shell(
-		'Your signing code',
+		copy ? 'Your access code' : 'Your signing code',
 		`<p>Enter this code to open the document:</p>
 		<p style="font-size: 32px; letter-spacing: 6px; font-weight: bold; margin: 16px 0;">${esc(args.code)}</p>
 		<p>The code expires in 10 minutes. Do not share it with anyone.</p>`
 	);
-	return send(args.to, `Your El Elyon signing code: ${args.code}`, html);
+	return send(args.to, `Your El Elyon ${copy ? 'access' : 'signing'} code: ${args.code}`, html);
 }

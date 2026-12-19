@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {signingLinkEmailHtml} from './signatures';
+import {signedCopyEmailHtml, signingLinkEmailHtml} from './signatures';
 
 // All names below are invented.
 
@@ -30,4 +30,18 @@ test('names are escaped in the signing email', () => {
 	assert.ok(!html.includes('<script>'));
 	assert.ok(html.includes('&lt;script&gt;x&lt;/script&gt;'));
 	assert.ok(html.includes('S &amp; Co'));
+});
+
+test('the signed-copy email names who sent it, never the resident', () => {
+	const html = signedCopyEmailHtml({
+		recipientName: 'Guardian Example',
+		sentBy: 'Supervisor Example',
+		token: 'c'.repeat(43),
+		expiresAt: new Date('2027-01-17T12:00:00Z')
+	});
+	assert.ok(html.includes('<p>Hello Guardian Example,</p>'));
+	assert.ok(html.includes('Supervisor Example at El Elyon has sent you a copy of the Individual Support Plan you signed.</p>'));
+	assert.ok(html.includes(`/copy/${'c'.repeat(43)}`));
+	assert.ok(html.includes('January 17, 2027'));
+	assert.ok(html.includes('6-digit code'));
 });

@@ -7,7 +7,8 @@ import BodyPortal from './BodyPortal';
 import FormEditor from './FormEditor';
 import IspSignaturesPanel, {type ActivationInfo, type PublicSignature} from './IspSignaturesPanel';
 import {printForm, type PrintSignature} from './printForm';
-import {ispFinalizeProblems, ispParticipants, signerRoleLabel} from '@/lib/forms/isp-dane-afh';
+import {toPrintSignatures} from '@/lib/forms/signed-copy';
+import {ispFinalizeProblems, ispParticipants} from '@/lib/forms/isp-dane-afh';
 import {getFormDef} from '@/lib/forms/registry';
 import type {FormData} from '@/lib/forms/types';
 
@@ -35,16 +36,6 @@ async function errorMessage(res: Response, fallback: string) {
 	const body = await res.json().catch(() => null);
 	if (body?.issues?.length > 1) return `${body.error}: ${body.issues.slice(0, 3).join('; ')}`;
 	return body?.error || fallback;
-}
-
-function verificationText(s: IspFormResponse['signatures'][number]) {
-	if (s.method === 'in_person') {
-		if (s.status !== 'signed') return s.status === 'pending' ? 'Not yet signed' : '';
-		return s.facilitatedByName ? `Signed in person, facilitated by ${s.facilitatedByName}` : 'Signed in person';
-	}
-	if (s.status === 'signed') return `Email link + one-time code to ${s.signerEmail ? s.signerEmail.replace(/^(.).*(@.*)$/, '$1***$2') : 'signer'} verified`;
-	if (s.status === 'pending') return s.lastSentAt ? 'Link sent, not yet signed' : 'Not yet signed';
-	return '';
 }
 
 const inputClass =
@@ -142,23 +133,7 @@ function IspPlanScreen({id, onClose, onChanged}: IspPlanProps) {
 						? {label: 'Finalized · collecting signatures', tone: 'draft' as const}
 						: {label: 'Draft', tone: 'draft' as const};
 
-	const printSignatures: PrintSignature[] = row.signatures
-		.filter((s) => s.status !== 'voided')
-		.map((s) => ({
-			participantIndex: s.participantIndex,
-			signerName: s.signerName,
-			roleLabel: signerRoleLabel(s.signerRole),
-			required: s.required,
-			method: s.method,
-			status: s.status,
-			// A decline has no signing time; show when it was declined instead.
-			signedAt: s.status === 'declined' ? s.declinedAt : s.signedAt,
-			signatureImage: s.signatureImage,
-			typedSignature: s.typedSignature,
-			verification: verificationText(s),
-			ipAddress: s.ipAddress,
-			declineReason: s.declineReason
-		}));
+	const printSignatures: PrintSignature[] = toPrintSignatures(row.signatures);
 
 	return (
 		<FormEditor

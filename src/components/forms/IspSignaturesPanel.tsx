@@ -2,7 +2,7 @@
 
 import React, {useCallback, useState} from 'react';
 import {toast} from 'sonner';
-import {CheckCircle2, Clock, Loader2, Mail, PenLine, ShieldCheck, XCircle} from 'lucide-react';
+import {CheckCircle2, Clock, FileCheck2, Loader2, Mail, PenLine, ShieldCheck, XCircle} from 'lucide-react';
 import SignaturePad, {type SignatureValue} from './SignaturePad';
 import {CONSENT_TEXT} from '@/lib/forms/consent';
 import {signerRoleLabel, type IspParticipant} from '@/lib/forms/isp-dane-afh';
@@ -152,6 +152,39 @@ export default function IspSignaturesPanel({
 		}
 	};
 
+	// Signed copies (DECIDED 12/18: manager button only, never automatic).
+	const signedWithEmail = participants.filter((p) => {
+		const sig = live(p.index);
+		return sig?.status === 'signed' && !!(sig.signerEmail || p.email);
+	});
+	const signedWithoutEmail = participants.filter((p) => {
+		const sig = live(p.index);
+		return sig?.status === 'signed' && !(sig.signerEmail || p.email);
+	});
+
+	const sendCopies = async () => {
+		const names = signedWithEmail.map((p) => `• ${p.name}`).join('\n');
+		const message =
+			`Email a signed copy of this plan to:\n\n${names}\n\n` +
+			'Each person gets a link that works for 30 days. Opening it emails them a 6-digit code first. The email does not name the resident.' +
+			(signedWithoutEmail.length ? `\n\nNot sent (no email address): ${signedWithoutEmail.map((p) => p.name).join(', ')}` : '');
+		if (!window.confirm(message)) return;
+		setBusy('copies');
+		try {
+			const res = await fetch(`/api/care/isp-forms/${ispFileId}/copies`, {method: 'POST'});
+			if (!res.ok) throw new Error(await errorMessage(res, 'Could not send copies'));
+			const result: {sent: {name: string}[]; skipped: {name: string; reason: string}[]} = await res.json();
+			if (result.sent.length) toast.success(`Signed copy sent to ${result.sent.map((s) => s.name).join(', ')}`);
+			if (result.skipped.length) {
+				toast.warning(`Not sent to ${result.skipped.map((s) => `${s.name} (${s.reason})`).join('; ')}`, {duration: 10000});
+			}
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : 'Could not send copies');
+		} finally {
+			setBusy(null);
+		}
+	};
+
 	const activate = async () => {
 		const gaps = activation?.warnings ?? [];
 		const message = gaps.length
@@ -290,6 +323,21 @@ export default function IspSignaturesPanel({
 					);
 				})}
 			</ul>
+
+			{signedWithEmail.length + signedWithoutEmail.length > 0 && (
+				<div className="mt-4 flex flex-wrap items-start justify-between gap-3 rounded-lg border border-gray-200 p-4">
+					<div className="min-w-0 text-sm">
+						<p className="font-medium text-gray-900">Signed copies</p>
+						<p className="mt-0.5 max-w-prose text-gray-600">
+							Email everyone who has signed a link to view and download this plan with its signatures. The link works for 30 days and asks for an emailed code first.
+							{signedWithoutEmail.length > 0 && ` No email address for ${signedWithoutEmail.map((p) => p.name).join(', ')}; add one in the participants list to include them.`}
+						</p>
+					</div>
+					<button type="button" className={btnSecondary} disabled={!signedWithEmail.length || busy === 'copies'} onClick={() => void sendCopies()}>
+						{busy === 'copies' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileCheck2 className="h-4 w-4" />} Email signed copies
+					</button>
+				</div>
+			)}
 
 			{/* Activation */}
 			<div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
