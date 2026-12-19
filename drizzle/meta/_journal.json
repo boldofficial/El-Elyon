@@ -232,6 +232,13 @@
       "when": 1797495049477,
       "tag": "0032_shift_clocked_out_by",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797656595626,
+      "tag": "0033_isp_copy_links",
+      "breakpoints": true
     }
   ]
 }

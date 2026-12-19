@@ -52,6 +52,8 @@ const isApiRoute = createRouteMatcher(['/api/(.*)']);
 //                             one-time code + httpOnly session cookie
 //                             (db/mutations/isp-signatures.ts). Signers are
 //                             guardians/consultants with no Clerk account.
+//   - /api/copy/*             signed ISP copies: same link token + emailed code
+//                             guard as /api/sign (db/mutations/isp-copies.ts)
 //   - /api/kiosk/complete-pairing  device pairing happens before any sign-in
 //   - /api/auth/code-login    staff/supervisor code sign-in; there is no Clerk
 //                             session yet. Guarded by the httpOnly
@@ -71,6 +73,7 @@ const isPublicApiRoute = createRouteMatcher([
 	'/api/guardian-checklists/by-token',
 	'/api/guardian-checklists/submit',
 	'/api/sign/(.*)',
+	'/api/copy/(.*)',
 	'/api/kiosk/complete-pairing',
 	'/api/auth/code-login',
 	'/api/devices/this-device',
@@ -84,7 +87,7 @@ const isPublicApiRoute = createRouteMatcher([
 // and the public ISP signing page, which is gated by its own link token + code
 // (not the Clerk session), so a signer who also happens to be signed in on a
 // personal device is not bounced away from it.
-const isDeviceGateExemptPage = createRouteMatcher([DEVICE_NOT_PAIRED_PATH, '/sign/(.*)']);
+const isDeviceGateExemptPage = createRouteMatcher([DEVICE_NOT_PAIRED_PATH, '/sign/(.*)', '/copy/(.*)']);
 
 // Clerk middleware with integrated rate limiting
 export default clerkMiddleware(async (auth, request: NextRequest) => {

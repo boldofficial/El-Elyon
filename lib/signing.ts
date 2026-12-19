@@ -17,6 +17,9 @@ export const OTP_RESEND_GAP_MS = 60 * 1000;
 export const SIGN_SESSION_TTL_MS = 60 * 60 * 1000;
 export const LINK_RESEND_GAP_MS = 10 * 60 * 1000;
 export const SIGN_SESSION_COOKIE = 'isp_sign_session';
+/** Signed-copy links (DECIDED 12/18): 30 days, same code + session guard as signing. */
+export const COPY_LINK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const COPY_SESSION_COOKIE = 'isp_copy_session';
 export const MAX_SIGNATURE_IMAGE_CHARS = 150_000;
 
 export {CONSENT_TEXT, CONSENT_VERSION} from './forms/consent';

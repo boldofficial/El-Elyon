@@ -209,7 +209,7 @@ export default function RemoteSigning({token}: {token: string}) {
 				<Message
 					icon={<CheckCircle2 className="h-10 w-10 text-green-600" />}
 					title="Thank you. Your signature is recorded."
-					body={`${signedAt ? `Signed ${new Date(signedAt).toLocaleString()}. ` : ''}A copy of the signed plan is kept in the resident's record. You can close this page.`}
+					body={`${signedAt ? `Signed ${new Date(signedAt).toLocaleString()}. ` : ''}The house supervisor can email you a signed copy of the plan. You can close this page.`}
 				/>
 			);
 			break;

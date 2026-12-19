@@ -693,6 +693,48 @@ export const ispSignatures = pgTable(
 	})
 );
 
+/**
+ * Emailed links to a signed copy of a finalized in-app ISP, sent by a manager
+ * to the people who signed it. Guarded like remote signing: only the link
+ * token's hash is stored, opening it needs a 6-digit code emailed to the same
+ * address, and the verified session's hash replaces the code hash on the row.
+ * A newer link for the same signature revokes the older one.
+ */
+export const ispCopyLinks = pgTable(
+	'isp_copy_links',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		ispFileId: uuid('isp_file_id')
+			.notNull()
+			.references(() => ispFiles.id, {onDelete: 'cascade'}),
+		residentId: uuid('resident_id')
+			.notNull()
+			.references(() => residents.id, {onDelete: 'cascade'}),
+		signatureId: uuid('signature_id')
+			.notNull()
+			.references(() => ispSignatures.id, {onDelete: 'cascade'}),
+		contentHash: varchar('content_hash', {length: 64}).notNull(),
+		recipientName: varchar('recipient_name', {length: 255}).notNull(),
+		recipientEmail: varchar('recipient_email', {length: 255}).notNull(),
+		tokenHash: varchar('token_hash', {length: 64}).notNull(),
+		expiresAt: timestamp('expires_at').notNull(),
+		otpHash: varchar('otp_hash', {length: 64}),
+		otpExpiresAt: timestamp('otp_expires_at'),
+		otpAttempts: integer('otp_attempts').notNull().default(0),
+		otpVerifiedAt: timestamp('otp_verified_at'),
+		sentBy: varchar('sent_by', {length: 255}).notNull(),
+		sentAt: timestamp('sent_at').notNull().defaultNow(),
+		revokedAt: timestamp('revoked_at'),
+		lastViewedAt: timestamp('last_viewed_at'),
+		viewCount: integer('view_count').notNull().default(0)
+	},
+	(table) => ({
+		ispFileIdx: index('isp_copy_links_isp_file_idx').on(table.ispFileId),
+		signatureIdx: index('isp_copy_links_signature_idx').on(table.signatureId),
+		tokenHashIdx: uniqueIndex('isp_copy_links_token_hash_idx').on(table.tokenHash)
+	})
+);
+
 // Config Table
 export const config = pgTable(
 	'config',
