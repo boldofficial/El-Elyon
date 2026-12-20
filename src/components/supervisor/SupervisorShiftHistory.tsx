@@ -1,6 +1,6 @@
 "use client";
 
-import React, {useEffect, useMemo, useState} from "react";
+import React, {useEffect, useMemo, useRef, useState} from "react";
 import SharedLogsTable from "@/components/care/SharedLogsTable";
 import RecordMissedShiftForm from "@/components/supervisor/RecordMissedShiftForm";
 import OpenShiftsPanel from "@/components/supervisor/OpenShiftsPanel";
@@ -36,6 +36,16 @@ export default function SupervisorShiftHistory() {
   const [dateRange, setDateRange] = useState({from: "", to: ""});
   const [expandedShiftId, setExpandedShiftId] = useState<string | null>(null);
   const [showMissedShiftForm, setShowMissedShiftForm] = useState(false);
+  const missedShiftFormRef = useRef<HTMLDivElement>(null);
+
+  // The form opens below the "Still clocked in" list, which can be long, so
+  // bring it into view (and move keyboard focus to it) when it opens.
+  useEffect(() => {
+    if (!showMissedShiftForm) return;
+    const form = missedShiftFormRef.current;
+    form?.scrollIntoView({behavior: "smooth", block: "start"});
+    form?.focus({preventScroll: true});
+  }, [showMissedShiftForm]);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -137,13 +147,15 @@ export default function SupervisorShiftHistory() {
       />
 
       {showMissedShiftForm && (
-        <RecordMissedShiftForm
-          onCancel={() => setShowMissedShiftForm(false)}
-          onRecorded={() => {
-            setShowMissedShiftForm(false);
-            setReloadKey((key) => key + 1);
-          }}
-        />
+        <div ref={missedShiftFormRef} tabIndex={-1} className="scroll-mt-4 outline-none">
+          <RecordMissedShiftForm
+            onCancel={() => setShowMissedShiftForm(false)}
+            onRecorded={() => {
+              setShowMissedShiftForm(false);
+              setReloadKey((key) => key + 1);
+            }}
+          />
+        </div>
       )}
 
       <div className="bg-white rounded-lg shadow-sm border p-6">
