@@ -8,6 +8,7 @@ import {
 	jsonb,
 	index,
 	uniqueIndex,
+	primaryKey,
 	check,
 	uuid,
 	date,
@@ -2129,6 +2130,98 @@ export const residentAppointments = pgTable(
 			'resident_appointments_called_off_by_check',
 			sql`${table.calledOffBy} is null or ${table.calledOffBy} in ('provider', 'home', 'resident', 'family', 'other')`
 		)
+	})
+);
+
+// Weekly recreation activities. Every home does at least one a week; staff
+// record what they did, where, and who went. Belongs to the home, not to one
+// resident, so it is neither a task nor an appointment. Rules live in
+// lib/home-activities.ts. Rows are never deleted: a mistake becomes `void`.
+export const homeActivities = pgTable(
+	'home_activities',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		// Location NAME, as stored on residents and care logs.
+		location: varchar('location', {length: 255}).notNull(),
+		activityDate: date('activity_date', {mode: 'string'}).notNull(),
+		// Key from ACTIVITY_TYPES. No CHECK, so the list grows without migrations.
+		type: varchar('type', {length: 40}).notNull(),
+		// What it was, when type is `other`.
+		typeOther: varchar('type_other', {length: 80}),
+		place: varchar('place', {length: 255}).notNull(),
+		note: text('note'),
+		status: varchar('status', {length: 20}).notNull(),
+		// Optional: why a plan did not happen, or what was entered by mistake.
+		statusReason: text('status_reason'),
+		// Set when a plan is answered or an entry is voided; null on an activity
+		// logged straight away, where createdAt/createdBy say the same thing.
+		statusChangedAt: timestamp('status_changed_at'),
+		statusChangedBy: varchar('status_changed_by', {length: 255}),
+		statusChangedByNameSnapshot: varchar('status_changed_by_name_snapshot', {
+			length: 255
+		}),
+		createdBy: varchar('created_by', {length: 255}).notNull(),
+		createdByNameSnapshot: varchar('created_by_name_snapshot', {
+			length: 255
+		}).notNull(),
+		createdAt: timestamp('created_at').notNull().defaultNow(),
+		updatedAt: timestamp('updated_at'),
+		updatedBy: varchar('updated_by', {length: 255})
+	},
+	(table) => ({
+		locationDateIdx: index('home_activities_location_date_idx').on(
+			table.location,
+			table.activityDate
+		),
+		statusCheck: check(
+			'home_activities_status_check',
+			sql`${table.status} in ('planned', 'done', 'not_done', 'void')`
+		)
+	})
+);
+
+// Who went. Residents who did not go are stored too (tookPart = false), so a
+// resident's history can tell "stayed behind" from "was not living here yet".
+export const homeActivityResidents = pgTable(
+	'home_activity_residents',
+	{
+		activityId: uuid('activity_id')
+			.notNull()
+			.references(() => homeActivities.id, {onDelete: 'cascade'}),
+		residentId: uuid('resident_id')
+			.notNull()
+			.references(() => residents.id, {onDelete: 'cascade'}),
+		residentNameSnapshot: varchar('resident_name_snapshot', {
+			length: 255
+		}).notNull(),
+		tookPart: boolean('took_part').notNull()
+	},
+	(table) => ({
+		pk: primaryKey({columns: [table.activityId, table.residentId]}),
+		residentIdx: index('home_activity_residents_resident_idx').on(table.residentId)
+	})
+);
+
+// Why a home did no recreation activity in a week. One row per home and week,
+// written only when somebody gives a reason; a missed week with no row is
+// still missed. Kept but no longer shown if a late activity then meets the week.
+export const homeActivityWeekNotes = pgTable(
+	'home_activity_week_notes',
+	{
+		location: varchar('location', {length: 255}).notNull(),
+		// The Sunday the week starts on.
+		weekStart: date('week_start', {mode: 'string'}).notNull(),
+		// Key from WEEK_REASONS.
+		reason: varchar('reason', {length: 40}).notNull(),
+		note: text('note'),
+		recordedBy: varchar('recorded_by', {length: 255}).notNull(),
+		recordedByNameSnapshot: varchar('recorded_by_name_snapshot', {
+			length: 255
+		}).notNull(),
+		recordedAt: timestamp('recorded_at').notNull().defaultNow()
+	},
+	(table) => ({
+		pk: primaryKey({columns: [table.location, table.weekStart]})
 	})
 );
 

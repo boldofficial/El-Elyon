@@ -7,10 +7,13 @@
 // with open tasks are amber, days with an overdue task are red; each marked
 // day also carries its task count, so the meaning never rests on colour
 // alone. Days with appointments carry an indigo count badge in the top-left
-// corner. Picking a day lists its appointments, then its tasks.
+// corner; days with a recreation activity carry a green dot in the top-right
+// (hollow while it is only planned). Picking a day lists its appointments,
+// activities, then tasks. This week's recreation activity sits above the
+// calendar, with the buttons to log or plan one.
 //
-// Read-only: tasks are completed and edited on the Tasks screen, appointments
-// on the resident's Appointments tab. It shows exactly what the server lets
+// Tasks are completed and edited on the Tasks screen, appointments on the
+// resident's Appointments tab; only activities are changed here. It shows exactly what the server lets
 // this person see, and refreshes when either changes anywhere in the portal.
 
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
@@ -26,6 +29,8 @@ import {
 	type CalendarMonth,
 } from '@/lib/task-calendar';
 import {TASKS_CHANGED_EVENT} from '../shared/OverdueTasksBanner';
+import type {ActivityCalendar} from '@/db/queries/home-activities';
+import {HomeActivityList, HomeActivityWeek, useActivityData} from './HomeActivities';
 
 interface Props {
 	/** Opens the Tasks screen. Omit where the viewer cannot navigate there yet. */
@@ -66,6 +71,8 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 	const [failed, setFailed] = useState(false);
 	const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
 	const monthKey = month ? `${month.year}-${String(month.month).padStart(2, '0')}` : '';
+
+	const activities = useActivityData<ActivityCalendar>(monthKey && `calendar=${monthKey}`);
 
 	// Appointments are fetched a month at a time, as the calendar moves.
 	const refreshAppointments = useCallback(async () => {
@@ -137,6 +144,16 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 		[appointments, selected]
 	);
 
+	/** 'done' wins when a day holds both a done and a planned activity. */
+	const activityMarks = useMemo(() => {
+		const marks = new Map<string, 'done' | 'planned'>();
+		for (const a of activities.data?.activities ?? []) {
+			if (a.status === 'done') marks.set(a.activityDate, 'done');
+			else if (!marks.has(a.activityDate)) marks.set(a.activityDate, 'planned');
+		}
+		return marks;
+	}, [activities.data]);
+
 	if (!month) {
 		return (
 			<div className="bg-white rounded-lg shadow-sm border p-6 text-center text-sm text-gray-500">
@@ -160,6 +177,13 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 	const onCurrentMonth = sameMonth(month, monthOf(today));
 
 	return (
+		<div className="space-y-4">
+		<HomeActivityWeek
+			data={activities.data}
+			failed={activities.failed}
+			onRetry={activities.refresh}
+			selectedDay={selected}
+		/>
 		<section
 			aria-labelledby="task-calendar-title"
 			className="bg-white rounded-lg shadow-sm border">
@@ -212,6 +236,7 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 									? 'bg-amber-100 text-amber-900 border-amber-300'
 									: 'bg-white text-gray-700 border-transparent hover:bg-gray-50';
 						const apptCount = apptCounts.get(day.date) ?? 0;
+						const activityMark = activityMarks.get(day.date);
 						const describe =
 							(summary
 								? `, ${summary.count} task${summary.count === 1 ? '' : 's'}${
@@ -220,7 +245,8 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 								: '') +
 							(apptCount
 								? `, ${apptCount} appointment${apptCount === 1 ? '' : 's'}`
-								: '');
+								: '') +
+							(activityMark ? `, recreation activity ${activityMark}` : '');
 						return (
 							<button
 								key={day.date}
@@ -254,6 +280,13 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 										{apptCount}
 									</span>
 								)}
+								{activityMark && (
+									<span
+										aria-hidden="true"
+										className={`absolute top-1 right-1 h-2.5 w-2.5 rounded-full border-2 border-green-700 ${
+											activityMark === 'done' ? 'bg-green-700' : 'bg-white'
+										}`}></span>
+								)}
 							</button>
 						);
 					})}
@@ -279,6 +312,16 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 					<span className="inline-flex items-center gap-1.5">
 						<span className="w-3 h-3 rounded-full bg-indigo-600" aria-hidden="true"></span>
 						Appointments
+					</span>
+					<span className="inline-flex items-center gap-1.5">
+						<span className="w-3 h-3 rounded-full bg-green-700" aria-hidden="true"></span>
+						Activity done
+					</span>
+					<span className="inline-flex items-center gap-1.5">
+						<span
+							className="w-3 h-3 rounded-full border-2 border-green-700 bg-white"
+							aria-hidden="true"></span>
+						Activity planned
 					</span>
 				</div>
 			</div>
@@ -317,8 +360,14 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 						))}
 					</ul>
 				)}
+				<HomeActivityList
+					data={activities.data}
+					activities={
+						activities.data?.activities.filter((a) => a.activityDate === selected) ?? []
+					}
+				/>
 				{selectedTasks.length === 0 ? (
-					selectedAppointments.length === 0 && (
+					selectedAppointments.length === 0 && !activityMarks.has(selected) && (
 						<p className="mt-1 text-sm text-gray-500">Nothing on this day.</p>
 					)
 				) : (
@@ -368,5 +417,6 @@ export default function TaskCalendar({onOpenTasks}: Props) {
 				)}
 			</div>
 		</section>
+		</div>
 	);
 }

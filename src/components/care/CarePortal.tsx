@@ -42,6 +42,7 @@ import CarbLogsOverview from '../admin/CarbLogsOverview';
 import BloodGlucoseOverview from '../admin/BloodGlucoseOverview';
 import StaffDirectoryWorkspace from '../shared/StaffDirectoryWorkspace';
 import TasksWorkspace from '../shared/TasksWorkspace';
+import RecreationWorkspace from '../shared/RecreationWorkspace';
 import OverdueTasksBanner from '../shared/OverdueTasksBanner';
 
 type AdminPrivilege =
@@ -353,6 +354,12 @@ export default function CarePortal() {
 			description: 'One-off jobs for the home',
 		},
 		{
+			id: 'recreation',
+			label: 'Recreation',
+			icon: '🎳',
+			description: 'Weekly activity for each home',
+		},
+		{
 			id: 'memos',
 			label: 'Memos',
 			icon: '✉️',
@@ -480,6 +487,8 @@ export default function CarePortal() {
 			// What each person sees and may do is decided by the server.
 			case 'tasks':
 				return <TasksWorkspace />;
+			case 'recreation':
+				return <RecreationWorkspace />;
 			case 'memos':
 				return <MemosWorkspace />;
 			case 'vacation':

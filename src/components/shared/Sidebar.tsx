@@ -27,6 +27,7 @@ const NAV_GROUPS: NavGroup[] = [
 			{key: 'care-logs', label: 'Logs & Incidents', icon: '📋'},
 			{key: 'shift-history', label: 'Shift History', icon: '🗂️'},
 			{key: 'tasks', label: 'Tasks', icon: '📝'},
+			{key: 'recreation', label: 'Recreation', icon: '🎳'},
 			{key: 'documents', label: 'Life-Safety Reports', icon: '🧯'},
 			{key: 'water-temperature', label: 'Water Temperature', icon: '🌡️'},
 			{key: 'guardian-checklists', label: 'Guardian Checklists', icon: '🛡️'},

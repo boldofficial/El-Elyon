@@ -47,7 +47,7 @@ export class AppointmentConflictError extends Error {
 
 const ALREADY_CHANGED = 'Someone has already recorded what happened to this appointment';
 
-async function resolveStaffName(clerkUserId: string): Promise<string> {
+export async function resolveStaffName(clerkUserId: string): Promise<string> {
 	const employee = await db.query.employees.findFirst({
 		where: eq(employees.clerkUserId, clerkUserId),
 		columns: {name: true},

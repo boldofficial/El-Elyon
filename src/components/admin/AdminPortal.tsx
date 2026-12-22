@@ -26,6 +26,7 @@ import AdminPrivilegesWorkspace from './AdminPrivilegesWorkspace';
 import InspectorAccessWorkspace from './InspectorAccessWorkspace';
 import StaffDirectoryWorkspace from '../shared/StaffDirectoryWorkspace';
 import TasksWorkspace from '../shared/TasksWorkspace';
+import RecreationWorkspace from '../shared/RecreationWorkspace';
 import SupervisorShiftHistory from '../supervisor/SupervisorShiftHistory';
 import OverdueTasksBanner from '../shared/OverdueTasksBanner';
 
@@ -144,6 +145,8 @@ export default function AdminPortal() {
 				return <SupervisorShiftHistory />;
 			case 'tasks':
 				return <TasksWorkspace />;
+			case 'recreation':
+				return <RecreationWorkspace />;
 			case 'inspector-access':
 				return <InspectorAccessWorkspace />;
 			case 'staff-directory':
