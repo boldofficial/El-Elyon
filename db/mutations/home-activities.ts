@@ -356,7 +356,7 @@ export async function saveWeekReason(
 				)
 			),
 		getHomeResidents(location),
-		loadCountFrom(today),
+		loadCountFrom(),
 	]);
 	const status = overviewWeekStatus(
 		rows.map(activityFacts),

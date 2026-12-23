@@ -19,6 +19,7 @@ import {LATE_ENTRY_MAX_DAYS, daysBetween} from '@/lib/care-log-policy';
 import {
 	ACTIVITY_NOTE_MAX,
 	HOME_ACTIVITIES_CHANGED_EVENT,
+	TRACKING_STARTS_ON,
 	WEEK_REASONS,
 	suggestionsOpen,
 	tallyWeeks,
@@ -35,6 +36,7 @@ import {
 	SECONDARY,
 	formatDay,
 	sendJson,
+	trackingStartsText,
 	useActivityData,
 } from '../care/HomeActivities';
 import {SuggestionForm, WeekSuggestions, weekLabel} from './RecreationSuggestions';
@@ -171,6 +173,13 @@ export default function RecreationWorkspace() {
 					<button type="button" onClick={refresh} className="font-medium underline">
 						Try again
 					</button>
+				</p>
+			)}
+
+			{shown?.rows.some((row) => row.weeks[0].start < TRACKING_STARTS_ON) && (
+				<p className="text-sm text-gray-600">
+					{trackingStartsText()} Earlier weeks are not counted, but activities can still be
+					logged.
 				</p>
 			)}
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
 	ACTIVITY_TYPES,
 	ActivityValidationError,
+	TRACKING_STARTS_ON,
 	activityLabel,
 	activityPermissions,
 	canExplainWeek,
@@ -20,6 +21,7 @@ import {
 	suggestionsOpen,
 	tallyWeeks,
 	tonightQuestion,
+	trackingStarted,
 	validateActivityInput,
 	validateSuggestion,
 	validateTookPart,
@@ -40,6 +42,7 @@ const staff: ActivityViewer = {clerkUserId: 's', role: 'staff', locations: [HOME
 const outsider: ActivityViewer = {clerkUserId: 'o', role: 'supervisor', locations: ['Oak House']};
 
 // December 2026: Sun 20, Mon 21, Wed 23, Thu 24, Sat 26, Sun 27.
+// January 2027: Sun 3, Mon 4, Wed 6, Thu 7, Sat 9.
 const at = (activityDate: string, status: ActivityStatus = 'done') => ({activityDate, status});
 
 test('weeks run Sunday to Saturday', () => {
@@ -83,19 +86,19 @@ test('not-done and mistaken entries count for nothing', () => {
 });
 
 test('the weekly reminder starts on Thursday and stops once something is done or planned', () => {
-	assert.equal(shouldRemindForWeek([], '2026-12-20'), false, 'Sunday');
-	assert.equal(shouldRemindForWeek([], '2026-12-23'), false, 'Wednesday');
-	assert.equal(shouldRemindForWeek([], '2026-12-24'), true, 'Thursday');
-	assert.equal(shouldRemindForWeek([], '2026-12-26'), true, 'Saturday');
-	assert.equal(shouldRemindForWeek([at('2026-12-21')], '2026-12-24'), false, 'done');
-	assert.equal(shouldRemindForWeek([at('2026-12-25', 'planned')], '2026-12-24'), false, 'planned');
+	assert.equal(shouldRemindForWeek([], '2027-01-03'), false, 'Sunday');
+	assert.equal(shouldRemindForWeek([], '2027-01-06'), false, 'Wednesday');
+	assert.equal(shouldRemindForWeek([], '2027-01-07'), true, 'Thursday');
+	assert.equal(shouldRemindForWeek([], '2027-01-09'), true, 'Saturday');
+	assert.equal(shouldRemindForWeek([at('2027-01-04')], '2027-01-07'), false, 'done');
+	assert.equal(shouldRemindForWeek([at('2027-01-08', 'planned')], '2027-01-07'), false, 'planned');
 	assert.equal(
-		shouldRemindForWeek([at('2026-12-22', 'planned')], '2026-12-24'),
+		shouldRemindForWeek([at('2027-01-05', 'planned')], '2027-01-07'),
 		false,
 		'the unanswered plan is already asking'
 	);
-	assert.equal(shouldRemindForWeek([at('2026-12-22', 'not_done')], '2026-12-24'), true);
-	assert.equal(shouldRemindForWeek([at('2026-12-18', 'planned')], '2026-12-24'), true, 'last week');
+	assert.equal(shouldRemindForWeek([at('2027-01-05', 'not_done')], '2027-01-07'), true);
+	assert.equal(shouldRemindForWeek([at('2027-01-01', 'planned')], '2027-01-07'), true, 'last week');
 });
 
 test('a plan asks for an answer from the day after until it can no longer be logged', () => {
@@ -385,4 +388,21 @@ test('tonight reads naturally for every activity on the list', () => {
 
 test('when it was logged', () => {
 	assert.deepEqual([-1, 0, 1, 3].map(loggedWhen), ['same day', 'same day', '1 day later', '3 days later']);
+});
+
+test('nothing is expected before the first full week of January 2027', () => {
+	assert.equal(weekStartOf(TRACKING_STARTS_ON), TRACKING_STARTS_ON, 'a Sunday');
+	for (const day of ['2026-12-24', '2026-12-31', '2027-01-02']) {
+		assert.equal(trackingStarted(day), false, day);
+		assert.equal(shouldRemindForWeek([], day), false, day);
+	}
+	assert.equal(trackingStarted('2027-01-03'), true);
+	assert.equal(shouldRemindForWeek([], '2027-01-07'), true, 'the first Thursday');
+	const on = (week: string, today: string) =>
+		overviewWeekStatus([], week, today, TRACKING_STARTS_ON);
+	assert.equal(on('2026-12-20', '2026-12-23'), 'not_counted', 'the week in progress');
+	assert.equal(on('2026-12-27', '2027-01-10'), 'not_counted', 'the week of New Year');
+	assert.equal(on('2027-01-03', '2026-12-23'), 'ahead');
+	assert.equal(on('2027-01-03', '2027-01-06'), 'not_yet');
+	assert.equal(on('2027-01-03', '2027-01-10'), 'missed');
 });
