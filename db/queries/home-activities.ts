@@ -16,12 +16,13 @@ import {
 	recreationSuggestions,
 	residents,
 } from '../schema';
-import {computeOperationalDate} from '@/lib/operational-time';
+import {computeOperationalDate, computeOperationalMinute} from '@/lib/operational-time';
 import {isActiveResident} from '@/lib/resident-status';
-import {LATE_ENTRY_MAX_DAYS, shiftDate} from '@/lib/care-log-policy';
+import {LATE_ENTRY_MAX_DAYS, daysBetween, shiftDate} from '@/lib/care-log-policy';
 import {monthRange} from '@/lib/appointments';
 import {
 	ACTIVITY_TYPES,
+	ASK_TONIGHT_FROM_MINUTE,
 	ActivityValidationError,
 	activityLabel,
 	activityPermissions,
@@ -30,9 +31,11 @@ import {
 	canSeeHome,
 	needsAnswer,
 	overviewWeekStatus,
+	shouldAskTonight,
 	shouldRemindForWeek,
 	suggestionReaches,
 	suggestionsOpen,
+	tonightQuestion,
 	weekEndOf,
 	weekReasonLabel,
 	weekStartOf,
@@ -75,6 +78,8 @@ export type HomeActivityDto = ActivityPermissions & {
 	needsAnswer: boolean;
 	/** The suggestion this home picked, or null when it was the home's own idea. */
 	suggestionId: string | null;
+	/** Days between the activity and its being logged; null until it is done. */
+	loggedDaysLater: number | null;
 };
 
 /** An idea posted for a week. It names no day: each home picks its own. */
@@ -148,7 +153,8 @@ function toDto(
 	row: ActivityRow,
 	people: Array<typeof homeActivityResidents.$inferSelect>,
 	viewer: ActivityViewer,
-	today: string
+	today: string,
+	timeZone: string
 ): HomeActivityDto {
 	const facts = activityFacts(row);
 	const named = (tookPart: boolean) =>
@@ -173,6 +179,10 @@ function toDto(
 		recordedByName: row.statusChangedByNameSnapshot ?? row.createdByNameSnapshot,
 		needsAnswer: needsAnswer(facts, today),
 		suggestionId: row.suggestionId,
+		loggedDaysLater:
+			facts.status === 'done'
+				? daysBetween(row.activityDate, computeOperationalDate(facts.recordedAt, timeZone))
+				: null,
 		...activityPermissions(viewer, facts, today, new Date()),
 	};
 }
@@ -332,8 +342,9 @@ async function loadMonth(
 	const scope = homesCondition(reader, homeActivities.location);
 	if (scope === null) return {today, homes: [], activities: []};
 
-	const [homes, rows] = await Promise.all([
+	const [homes, timeZone, rows] = await Promise.all([
 		loadHomes(reader),
+		getOperationalTimeZone(),
 		db
 			.select()
 			.from(homeActivities)
@@ -381,7 +392,8 @@ async function loadMonth(
 				row,
 				people.filter((p) => p.activityId === row.id),
 				viewer,
-				today
+				today,
+				timeZone
 			)
 		),
 	};
@@ -569,7 +581,23 @@ export async function getHomeResidents(location: string): Promise<HomeResident[]
 	return homes.get(location) ?? [];
 }
 
+/** Planned for today, and nobody has said what happened by 5 PM. */
+export type TonightActivity = {
+	id: string;
+	location: string;
+	/** "Back from bowling?" */
+	question: string;
+	place: string;
+};
+
 export type ActivityAlerts = {
+	/** Today's plans to confirm this evening. */
+	activitiesToConfirmTonight: TonightActivity[];
+	/**
+	 * Milliseconds until today's plans start being asked about, so a screen
+	 * left open knows when to look again. Null when there is nothing to wait for.
+	 */
+	askTonightInMs: number | null;
 	/** Homes with nothing done or planned this week, from Thursday on. */
 	homesWithoutActivity: string[];
 	/** Plans whose day has passed with no answer, oldest first. */
@@ -582,12 +610,62 @@ export type ActivityAlerts = {
 	}>;
 };
 
+/** Today and the time of day on the organization's clock, from one instant. */
+async function operationalNow() {
+	const timeZone = await getOperationalTimeZone();
+	const now = new Date();
+	return {
+		today: computeOperationalDate(now, timeZone),
+		minute: computeOperationalMinute(now, timeZone),
+	};
+}
+
+const toTonight = (row: ActivityRow): TonightActivity => ({
+	id: row.id,
+	location: row.location,
+	question: tonightQuestion(row.type, row.typeOther),
+	place: row.place,
+});
+
+/**
+ * The same evening question for one home, asked once more at clock-out. A
+ * home the caller does not work at simply has nothing to ask.
+ */
+export async function getActivitiesToConfirmTonight(
+	clerkUserId: string,
+	location: string
+): Promise<TonightActivity[]> {
+	const viewer = await loadActivityViewer(clerkUserId);
+	if (!canSeeHome(viewer, location)) return [];
+	const {today, minute} = await operationalNow();
+	if (minute < ASK_TONIGHT_FROM_MINUTE) return [];
+	const rows = await db
+		.select()
+		.from(homeActivities)
+		.where(
+			and(
+				eq(homeActivities.location, location),
+				eq(homeActivities.activityDate, today),
+				eq(homeActivities.status, 'planned')
+			)
+		)
+		.orderBy(asc(homeActivities.createdAt));
+	return rows.map(toTonight);
+}
+
 /** Quiet feed items for the shift dashboard. Never a banner. */
 export async function getActivityAlertsForUser(clerkUserId: string): Promise<ActivityAlerts> {
 	const viewer = await loadActivityViewer(clerkUserId);
 	const scope = homesCondition(viewer, homeActivities.location);
-	if (scope === null) return {homesWithoutActivity: [], activitiesNeedingAnswer: []};
-	const today = await operationalToday();
+	if (scope === null) {
+		return {
+			activitiesToConfirmTonight: [],
+			askTonightInMs: null,
+			homesWithoutActivity: [],
+			activitiesNeedingAnswer: [],
+		};
+	}
+	const {today, minute} = await operationalNow();
 
 	const [homes, rows] = await Promise.all([
 		loadHomes(viewer),
@@ -608,7 +686,21 @@ export async function getActivityAlertsForUser(clerkUserId: string): Promise<Act
 			.orderBy(asc(homeActivities.activityDate)),
 	]);
 
+	const waiting =
+		minute < ASK_TONIGHT_FROM_MINUTE &&
+		rows.some(
+			(row) =>
+				homes.has(row.location) && row.status === 'planned' && row.activityDate === today
+		);
+
 	return {
+		activitiesToConfirmTonight: rows
+			.filter(
+				(row) =>
+					homes.has(row.location) && shouldAskTonight(activityFacts(row), today, minute)
+			)
+			.map(toTonight),
+		askTonightInMs: waiting ? (ASK_TONIGHT_FROM_MINUTE - minute) * 60_000 : null,
 		homesWithoutActivity: [...homes.keys()].filter((location) =>
 			shouldRemindForWeek(
 				rows.filter((row) => row.location === location).map(activityFacts),

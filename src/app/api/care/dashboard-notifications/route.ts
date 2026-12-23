@@ -15,6 +15,8 @@
 //   - tasksDueToday:  open tasks due today that this user can act on
 //   - appointmentsComingUp:       resident appointments today or tomorrow
 //   - appointmentsNeedingOutcome: appointments whose day passed, no outcome yet
+//   - activitiesToConfirmTonight: today's planned activities, asked from 5 PM
+//   - askTonightInMs:             how long until they start being asked about
 //   - homesWithoutActivity:       homes with no recreation activity this week
 //                                 (from Thursday)
 //   - activitiesNeedingAnswer:    planned activities whose day passed
@@ -71,7 +73,12 @@ async function activityAlertsOrEmpty(userId: string): Promise<ActivityAlerts> {
 			'Error loading activity alerts for dashboard:',
 			error instanceof Error ? error.message : error
 		);
-		return {homesWithoutActivity: [], activitiesNeedingAnswer: []};
+		return {
+			activitiesToConfirmTonight: [],
+			askTonightInMs: null,
+			homesWithoutActivity: [],
+			activitiesNeedingAnswer: [],
+		};
 	}
 }
 

@@ -2,7 +2,7 @@
 title: "feat: Weekly recreation suggestions and a same-day reminder"
 type: feat
 date: 2026-12-23
-status: approved 2026-12-23, phase 1 built (migration 0035 not applied), phase 2 not started
+status: approved 2026-12-23, both phases built (migration 0035 applied to production 2026-12-23; phase 2 needs none)
 builds_on: 2026-12-21-001-feat-recreation-activities-plan.md (PR 75)
 ---
 

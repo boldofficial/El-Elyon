@@ -21,6 +21,7 @@ import {
 	ACTIVITY_TYPES,
 	HOME_ACTIVITIES_CHANGED_EVENT,
 	homeChoice,
+	loggedWhen,
 	suggestionsOpen,
 	weekEndOf,
 	weekStartOf,
@@ -454,7 +455,11 @@ export function WeekSuggestions({
 									<span className="font-medium text-gray-900">{home}: </span>
 									<span className="text-gray-700">
 										{choice
-											? `${choice.kind === 'picked' ? 'picked' : 'own idea,'} ${choice.activity.label}, ${activityStanding(choice.activity)}`
+											? `${choice.kind === 'picked' ? 'picked' : 'own idea,'} ${choice.activity.label}, ${activityStanding(choice.activity)}${
+													choice.activity.loggedDaysLater === null
+														? ''
+														: `, logged ${loggedWhen(choice.activity.loggedDaysLater)}`
+												}`
 											: suggestionsOpen(weekStart, data.today)
 												? 'nothing yet'
 												: 'nothing recorded'}

@@ -5,7 +5,13 @@ import SelfieCapture from '../shared/SelfieCapture';
 import {toast} from 'sonner';
 import {SHIFT_SLOTS, type ShiftSlot} from '@/lib/water-temperature';
 import type {WaterTemperatureStatus} from '@/db/queries/water-temperature';
-import {resolveClockOutDecision} from './waterTemperatureEntryModel';
+import {HOME_ACTIVITIES_CHANGED_EVENT} from '@/lib/home-activities';
+import {
+	clockOutWarnings,
+	loadActivitiesToConfirm,
+	type ClockOutWarnings,
+} from './clockOutModel';
+import {TonightAnswer} from './HomeActivities';
 import DashboardNotifications from './DashboardNotifications';
 import TaskCalendar from './TaskCalendar';
 
@@ -86,7 +92,7 @@ export default function CareShiftWorkspace({
 		'clockIn' | 'clockOut' | null
 	>(null);
 	const [currentTime, setCurrentTime] = useState(Date.now());
-	const [clockOutWarning, setClockOutWarning] = useState<string | null>(null);
+	const [clockOutWarning, setClockOutWarning] = useState<ClockOutWarnings | null>(null);
 	const clockOutWarningRef = useRef<HTMLDivElement | null>(null);
 
 	// Fetch session info and current shift
@@ -113,6 +119,19 @@ export default function CareShiftWorkspace({
 		}
 
 		fetchData();
+	}, []);
+
+	// Move focus to the warning once it is on screen, so it is not silently skipped.
+	useEffect(() => {
+		if (clockOutWarning) clockOutWarningRef.current?.focus();
+	}, [clockOutWarning]);
+
+	// Answering the outing beside this card makes its warning out of date. If
+	// something is still outstanding, the next press says so again.
+	useEffect(() => {
+		const clear = () => setClockOutWarning(null);
+		window.addEventListener(HOME_ACTIVITIES_CHANGED_EVENT, clear);
+		return () => window.removeEventListener(HOME_ACTIVITIES_CHANGED_EVENT, clear);
 	}, []);
 
 	// Update current time every second for live duration display
@@ -191,20 +210,21 @@ export default function CareShiftWorkspace({
 	 * obligation is missing or unresolved (R10/AE12, "Not To Do" #5). The
 	 * first press surfaces the warning; confirming proceeds and leaves the
 	 * server obligation untouched and visible to supervisors and replacement
-	 * staff.
+	 * staff. From 5 PM it also asks once more about an outing planned for today
+	 * at this home that nobody has confirmed.
 	 */
 	const handleClockOut = async () => {
 		if (!currentShift) return;
 
-		const decision = resolveClockOutDecision({
-			status: waterTemperatureStatus,
-			confirmed: clockOutWarning !== null,
-		});
-		if (!decision.proceed) {
-			setClockOutWarning(decision.warning);
-			// Move focus to the warning so it is not silently skipped.
-			window.setTimeout(() => clockOutWarningRef.current?.focus(), 0);
-			return;
+		if (!clockOutWarning) {
+			setIsProcessing(true);
+			const activities = await loadActivitiesToConfirm(currentShift.location);
+			setIsProcessing(false);
+			const warnings = clockOutWarnings(waterTemperatureStatus, activities);
+			if (warnings) {
+				setClockOutWarning(warnings);
+				return;
+			}
 		}
 		setClockOutWarning(null);
 
@@ -453,16 +473,30 @@ export default function CareShiftWorkspace({
 									role="alert"
 									aria-live="assertive"
 									className="max-w-sm text-left bg-amber-50 border-2 border-amber-400 rounded-lg p-4 space-y-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
-									<p className="text-sm font-semibold text-amber-900">
-										<span aria-hidden="true">⚠ </span>
-										Water temperature check outstanding
-									</p>
-									<p className="text-sm text-amber-900">{clockOutWarning}</p>
-									<button
-										onClick={() => setClockOutWarning(null)}
-										className="w-full min-h-[44px] border border-amber-500 text-amber-900 rounded-lg px-4 hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 font-medium">
-										Go back and record it
-									</button>
+									{clockOutWarning.water && (
+										<>
+											<p className="text-sm font-semibold text-amber-900">
+												<span aria-hidden="true">⚠ </span>
+												Water temperature check outstanding
+											</p>
+											<p className="text-sm text-amber-900">{clockOutWarning.water}</p>
+											<button
+												onClick={() => setClockOutWarning(null)}
+												className="w-full min-h-[44px] border border-amber-500 text-amber-900 rounded-lg px-4 hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 font-medium">
+												Go back and record it
+											</button>
+										</>
+									)}
+									{clockOutWarning.activities.map((a) => (
+										<div key={a.id}>
+											<p className="text-sm font-semibold text-amber-900">{a.question}</p>
+											<p className="text-sm text-amber-900">
+												It was planned for today at {a.place}, and nobody has said what
+												happened. You can still clock out.
+											</p>
+											<TonightAnswer id={a.id} />
+										</div>
+									))}
 								</div>
 							) : null}
 

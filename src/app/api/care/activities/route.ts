@@ -4,6 +4,7 @@
 //   GET  ?calendar=YYYY-MM -> {today, homes, activities}  (caller's homes)
 //   GET  ?overview=YYYY-MM -> the same plus {month, rows}: home by week
 //   GET  ?residentId=<id>  -> {today, residentName, entries}
+//   GET  ?tonight=<home>   -> {activities}: today's plans to confirm, from 5 PM
 //   POST {location, status: 'done' | 'planned', activityDate, type, typeOther?,
 //         place, note?, tookPart?: residentId[]}
 //
@@ -12,6 +13,7 @@
 import {NextResponse} from 'next/server';
 import {auth} from '@clerk/nextjs/server';
 import {
+	getActivitiesToConfirmTonight,
 	getActivityCalendar,
 	getActivityOverview,
 	getResidentRecreation,
@@ -26,6 +28,7 @@ export async function GET(request: Request) {
 	const {searchParams} = new URL(request.url);
 	const residentId = searchParams.get('residentId');
 	const overview = searchParams.get('overview');
+	const tonight = searchParams.get('tonight');
 	if (residentId && !UUID_RE.test(residentId)) {
 		return NextResponse.json({error: 'Not found'}, {status: 404});
 	}
@@ -34,7 +37,9 @@ export async function GET(request: Request) {
 			? await getResidentRecreation(userId, residentId)
 			: overview !== null
 				? await getActivityOverview(userId, overview)
-				: await getActivityCalendar(userId, searchParams.get('calendar') ?? '');
+				: tonight !== null
+					? {activities: await getActivitiesToConfirmTonight(userId, tonight)}
+					: await getActivityCalendar(userId, searchParams.get('calendar') ?? '');
 		return NextResponse.json(body, {headers: NO_STORE});
 	} catch (error) {
 		return activityErrorResponse(error, 'Error fetching home activities:');

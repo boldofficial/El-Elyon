@@ -10,13 +10,16 @@ import {
 	canSeeHome,
 	homeChoice,
 	livedHereOn,
+	loggedWhen,
 	matchesSuggestion,
 	needsAnswer,
 	overviewWeekStatus,
+	shouldAskTonight,
 	shouldRemindForWeek,
 	suggestionReaches,
 	suggestionsOpen,
 	tallyWeeks,
+	tonightQuestion,
 	validateActivityInput,
 	validateSuggestion,
 	validateTookPart,
@@ -352,4 +355,34 @@ test('what a home did outranks what it planned, and a pick outranks its own idea
 	});
 	assert.equal(homeChoice([own('done'), pick('done')])?.kind, 'picked');
 	assert.equal(homeChoice([pick('planned')])?.kind, 'picked');
+});
+
+// ---------------------------------------------------------------------------
+// The same evening
+// ---------------------------------------------------------------------------
+
+test('tonight asks from 5 PM about a plan for today, and hands over at midnight', () => {
+	const plan = at('2026-12-23', 'planned');
+	assert.equal(shouldAskTonight(plan, '2026-12-23', 16 * 60 + 59), false, '4:59 PM');
+	assert.equal(shouldAskTonight(plan, '2026-12-23', 17 * 60), true, '5:00 PM');
+	assert.equal(shouldAskTonight(plan, '2026-12-23', 23 * 60 + 59), true);
+	assert.equal(shouldAskTonight(at('2026-12-24', 'planned'), '2026-12-23', 1200), false, 'tomorrow');
+	for (const status of ['done', 'not_done', 'void'] as const) {
+		assert.equal(shouldAskTonight(at('2026-12-23', status), '2026-12-23', 1200), false, status);
+	}
+	// Never both questions at once, and never neither.
+	for (const [today, minute] of [['2026-12-23', 1200], ['2026-12-24', 0], ['2026-12-24', 1200]] as const) {
+		assert.notEqual(shouldAskTonight(plan, today, minute), needsAnswer(plan, today), today);
+	}
+});
+
+test('tonight reads naturally for every activity on the list', () => {
+	assert.equal(tonightQuestion('bowling', null), 'Back from bowling?');
+	assert.equal(tonightQuestion('movies', null), 'Back from the movies?');
+	assert.equal(tonightQuestion('home_activity', null), 'Did this happen today? Games or crafts at home');
+	assert.equal(tonightQuestion('other', 'Pottery class'), 'Did this happen today? Pottery class');
+});
+
+test('when it was logged', () => {
+	assert.deepEqual([-1, 0, 1, 3].map(loggedWhen), ['same day', 'same day', '1 day later', '3 days later']);
 });

@@ -23,15 +23,16 @@ import {
 // ---------------------------------------------------------------------------
 
 export const ACTIVITY_TYPES = [
-	{key: 'bowling', label: 'Bowling', icon: '🎳', atHome: false},
-	{key: 'movies', label: 'Movies', icon: '🎬', atHome: false},
-	{key: 'zoo_museum', label: 'Zoo or museum', icon: '🦁', atHome: false},
-	{key: 'park_walk', label: 'Park or walk', icon: '🌳', atHome: false},
-	{key: 'eating_out', label: 'Eating out', icon: '🍽️', atHome: false},
-	{key: 'shopping', label: 'Shopping', icon: '🛍️', atHome: false},
-	{key: 'community_event', label: 'Community or church event', icon: '🎉', atHome: false},
-	{key: 'home_activity', label: 'Games or crafts at home', icon: '🎲', atHome: true},
-	{key: 'other', label: 'Other', icon: '⭐', atHome: false},
+	{key: 'bowling', label: 'Bowling', icon: '🎳', atHome: false, backFrom: 'bowling'},
+	{key: 'movies', label: 'Movies', icon: '🎬', atHome: false, backFrom: 'the movies'},
+	{key: 'zoo_museum', label: 'Zoo or museum', icon: '🦁', atHome: false, backFrom: 'the zoo or museum'},
+	{key: 'park_walk', label: 'Park or walk', icon: '🌳', atHome: false, backFrom: 'the park or walk'},
+	{key: 'eating_out', label: 'Eating out', icon: '🍽️', atHome: false, backFrom: 'eating out'},
+	{key: 'shopping', label: 'Shopping', icon: '🛍️', atHome: false, backFrom: 'shopping'},
+	{key: 'community_event', label: 'Community or church event', icon: '🎉', atHome: false, backFrom: 'the community or church event'},
+	// Nobody comes "back from" these two, so tonight's question is worded differently.
+	{key: 'home_activity', label: 'Games or crafts at home', icon: '🎲', atHome: true, backFrom: null},
+	{key: 'other', label: 'Other', icon: '⭐', atHome: false, backFrom: null},
 ] as const;
 
 export type ActivityType = (typeof ACTIVITY_TYPES)[number]['key'];
@@ -59,6 +60,13 @@ export type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];
 
 /** Fired on window after an activity is added or changed anywhere in the portal. */
 export const HOME_ACTIVITIES_CHANGED_EVENT = 'home-activities:changed';
+
+/**
+ * Fired on window to answer one of today's plans from elsewhere on the shift
+ * screen; the card above the calendar listens and opens its form.
+ */
+export const ANSWER_ACTIVITY_EVENT = 'home-activities:answer';
+export type AnswerActivityDetail = {id: string; action: 'done' | 'not_done'};
 
 // ---------------------------------------------------------------------------
 // Weeks: Sunday to Saturday, the same rows the calendar draws
@@ -172,6 +180,33 @@ export function needsAnswer(activity: WeekActivity, today: string): boolean {
 		// Past the late-entry limit it can no longer be logged, so stop asking.
 		daysBetween(activity.activityDate, today) <= LATE_ENTRY_MAX_DAYS
 	);
+}
+
+/**
+ * When the same evening's question starts, in minutes after midnight in the
+ * organization's time zone: 5:00 PM.
+ */
+export const ASK_TONIGHT_FROM_MINUTE = 17 * 60;
+
+/**
+ * An activity planned for today that nobody has confirmed by 5 PM. From
+ * midnight on `needsAnswer` asks instead, so the two never ask together.
+ */
+export const shouldAskTonight = (activity: WeekActivity, today: string, minuteOfDay: number) =>
+	activity.status === 'planned' &&
+	activity.activityDate === today &&
+	minuteOfDay >= ASK_TONIGHT_FROM_MINUTE;
+
+/** "Back from bowling?", or a plain question where that would read oddly. */
+export function tonightQuestion(type: string, typeOther: string | null): string {
+	const back = ACTIVITY_TYPES.find((item) => item.key === type)?.backFrom;
+	return back ? `Back from ${back}?` : `Did this happen today? ${activityLabel(type, typeOther)}`;
+}
+
+/** How long after the day itself it was logged. Information, not a penalty. */
+export function loggedWhen(daysLater: number): string {
+	if (daysLater <= 0) return 'same day';
+	return daysLater === 1 ? '1 day later' : `${daysLater} days later`;
 }
 
 /**

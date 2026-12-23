@@ -6,6 +6,8 @@
 // the Recreation screen and the resident's history:
 //   useActivityData     – loads from /api/care/activities and stays fresh
 //   HomeActivityWeek    – "this week: done / planned / not done yet"
+//   TonightAnswer       – the two answers to "Back from bowling?", usable anywhere
+//                         on the shift screen
 //   SuggestionChoices   – ideas posted for a week: Plan this, We did this
 //   HomeActivityButtons – Log and Plan, with the form they open
 //   HomeActivityList    – a list of activities and what can be done to each
@@ -29,14 +31,17 @@ import {
 	ACTIVITY_OTHER_MAX,
 	ACTIVITY_PLACE_MAX,
 	ACTIVITY_TYPES,
+	ANSWER_ACTIVITY_EVENT,
 	AT_HOME_PLACE,
 	HOME_ACTIVITIES_CHANGED_EVENT,
 	PLAN_AHEAD_MAX_DAYS,
 	livedHereOn,
+	loggedWhen,
 	suggestionReaches,
 	suggestionsOpen,
 	weekEndOf,
 	type ActivityType,
+	type AnswerActivityDetail,
 } from '@/lib/home-activities';
 
 export const INPUT =
@@ -218,7 +223,88 @@ export function HomeActivityWeek({
 			<div className={`mt-3 ${data.suggestions.length > 0 ? 'border-t pt-3' : ''}`}>
 				<HomeActivityButtons data={data} day={selectedDay} />
 			</div>
+			<AnswerOnRequest data={data} />
 		</section>
+	);
+}
+
+/** An existing activity, ready to be corrected or confirmed. */
+const formFor = (activity: HomeActivityDto, action: 'edit' | 'done'): FormState => ({
+	activity,
+	action,
+	status: action === 'done' || activity.status === 'done' ? 'done' : 'planned',
+	location: activity.location,
+	activityDate: activity.activityDate,
+	type: activity.type as ActivityType,
+	typeOther: activity.typeOther ?? '',
+	place: activity.place,
+	note: activity.note ?? '',
+	stayed: new Set(activity.stayedBehind.map((p) => p.id)),
+	suggestion: null,
+});
+
+/**
+ * "Log who went" and "It didn't happen" for one of today's plans. The forms
+ * need the home's residents, which only the calendar's data has, so this asks
+ * the card above the calendar to open them (AnswerOnRequest).
+ */
+export function TonightAnswer({id}: {id: string}) {
+	const ask = (action: AnswerActivityDetail['action']) => {
+		// The listener cancels the event to say it has it. Nobody listening
+		// means the calendar has not loaded, which a silent button would hide.
+		const unheard = window.dispatchEvent(
+			new CustomEvent<AnswerActivityDetail>(ANSWER_ACTIVITY_EVENT, {
+				detail: {id, action},
+				cancelable: true,
+			})
+		);
+		if (unheard) toast.error('The calendar has not loaded yet. Try again in a moment.');
+	};
+	return (
+		<span className="mt-1.5 flex flex-wrap gap-2">
+			<button type="button" onClick={() => ask('done')} className={SMALL}>
+				Log who went
+			</button>
+			<button
+				type="button"
+				onClick={() => ask('not_done')}
+				className="min-h-[36px] px-3 py-1.5 text-sm font-medium rounded-md border bg-white text-gray-700 hover:bg-gray-50">
+				It didn&apos;t happen
+			</button>
+		</span>
+	);
+}
+
+/** Opens the form TonightAnswer asked for, wherever on the screen it was. */
+function AnswerOnRequest({data}: {data: ActivityCalendar}) {
+	const [answering, setAnswering] = useState<{
+		activity: HomeActivityDto;
+		action: AnswerActivityDetail['action'];
+	} | null>(null);
+
+	useEffect(() => {
+		const answer = (event: Event) => {
+			event.preventDefault();
+			const {id, action} = (event as CustomEvent<AnswerActivityDetail>).detail;
+			const activity = data.activities.find((a) => a.id === id);
+			// Answered on another device since this screen last loaded.
+			if (!activity || (action === 'done' ? !activity.canMarkDone : !activity.canMarkNotDone)) {
+				toast.info('Someone has already updated this activity');
+				window.dispatchEvent(new Event(HOME_ACTIVITIES_CHANGED_EVENT));
+				return;
+			}
+			setAnswering({activity, action});
+		};
+		window.addEventListener(ANSWER_ACTIVITY_EVENT, answer);
+		return () => window.removeEventListener(ANSWER_ACTIVITY_EVENT, answer);
+	}, [data]);
+
+	if (!answering) return null;
+	const close = () => setAnswering(null);
+	return answering.action === 'done' ? (
+		<ActivityDialog initial={formFor(answering.activity, 'done')} data={data} onClose={close} />
+	) : (
+		<CloseDialog activity={answering.activity} action="not_done" onClose={close} />
 	);
 }
 
@@ -424,7 +510,7 @@ export function HomeActivityList({
 }: {
 	data: ActivityCalendar | null;
 	activities: HomeActivityDto[];
-	/** Say which day each was on, where the list covers more than one. */
+	/** Say which day each was on, and how soon after it was logged. */
 	showDay?: boolean;
 }) {
 	const [form, setForm] = useState<FormState | null>(null);
@@ -435,19 +521,7 @@ export function HomeActivityList({
 	if (!data || activities.length === 0) return null;
 
 	const open = (activity: HomeActivityDto, action: 'edit' | 'done') =>
-		setForm({
-			activity,
-			action,
-			status: action === 'done' || activity.status === 'done' ? 'done' : 'planned',
-			location: activity.location,
-			activityDate: activity.activityDate,
-			type: activity.type as ActivityType,
-			typeOther: activity.typeOther ?? '',
-			place: activity.place,
-			note: activity.note ?? '',
-			stayed: new Set(activity.stayedBehind.map((p) => p.id)),
-			suggestion: null,
-		});
+		setForm(formFor(activity, action));
 
 	const names = (people: ActivityPerson[]) => people.map((p) => p.name).join(', ');
 	const link = 'text-xs font-medium text-blue-700 hover:underline py-1';
@@ -490,6 +564,7 @@ export function HomeActivityList({
 							{a.note && <p className="text-xs text-gray-600 break-words">{a.note}</p>}
 							<p className="text-xs text-gray-500">
 								{a.status === 'planned' ? 'Planned' : 'Logged'} by {a.recordedByName}
+								{showDay && a.loggedDaysLater !== null && `, ${loggedWhen(a.loggedDaysLater)}`}
 							</p>
 							<div className="flex flex-wrap gap-x-4">
 								{a.canMarkDone && (

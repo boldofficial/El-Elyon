@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   InvalidOperationalTimeZoneError,
   computeOperationalDate,
+  computeOperationalMinute,
 } from "./operational-time";
 
 const CHICAGO = "America/Chicago";
@@ -109,5 +110,18 @@ test("computeOperationalDate throws InvalidOperationalTimeZoneError for a non-st
 test("computeOperationalDate throws InvalidOperationalTimeZoneError for an invalid instant", () => {
   assert.throws(() =>
     computeOperationalDate(new Date(Number.NaN), CHICAGO),
+  );
+});
+
+// --- Time of day -----------------------------------------------------------
+
+test("computeOperationalMinute reads the organization's clock, in winter and summer", () => {
+  assert.equal(computeOperationalMinute(new Date("2026-12-23T23:00:00Z"), CHICAGO), 17 * 60);
+  assert.equal(computeOperationalMinute(new Date("2026-07-01T22:00:00Z"), CHICAGO), 17 * 60);
+  assert.equal(computeOperationalMinute(new Date("2026-12-24T06:00:00Z"), CHICAGO), 0, "midnight");
+  assert.equal(computeOperationalMinute(new Date("2026-12-24T05:59:59Z"), CHICAGO), 1439);
+  assert.throws(
+    () => computeOperationalMinute(new Date(), "Not/AZone"),
+    InvalidOperationalTimeZoneError,
   );
 });
