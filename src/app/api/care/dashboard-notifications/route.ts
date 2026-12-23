@@ -15,6 +15,9 @@
 //   - tasksDueToday:  open tasks due today that this user can act on
 //   - appointmentsComingUp:       resident appointments today or tomorrow
 //   - appointmentsNeedingOutcome: appointments whose day passed, no outcome yet
+//   - homesWithoutActivity:       homes with no recreation activity this week
+//                                 (from Thursday)
+//   - activitiesNeedingAnswer:    planned activities whose day passed
 
 import {auth} from '@clerk/nextjs/server';
 import {NextResponse} from 'next/server';
@@ -28,6 +31,7 @@ import {
 	getAppointmentAlertsForUser,
 	type AppointmentAlerts,
 } from '@/db/queries/appointments';
+import {getActivityAlertsForUser, type ActivityAlerts} from '@/db/queries/home-activities';
 
 // Tasks are the newest part of the feed. If reading them fails (most likely
 // the `tasks` table has not been migrated in this environment yet), log it
@@ -45,7 +49,7 @@ async function taskAlertsOrEmpty(userId: string): Promise<TaskAlerts> {
 	}
 }
 
-// Same reasoning for appointments, the newest part of all.
+// Same reasoning for appointments.
 async function appointmentAlertsOrEmpty(userId: string): Promise<AppointmentAlerts> {
 	try {
 		return await getAppointmentAlertsForUser(userId);
@@ -55,6 +59,19 @@ async function appointmentAlertsOrEmpty(userId: string): Promise<AppointmentAler
 			error instanceof Error ? error.message : error
 		);
 		return {appointmentsComingUp: [], appointmentsNeedingOutcome: []};
+	}
+}
+
+// And for the weekly recreation activities.
+async function activityAlertsOrEmpty(userId: string): Promise<ActivityAlerts> {
+	try {
+		return await getActivityAlertsForUser(userId);
+	} catch (error) {
+		console.error(
+			'Error loading activity alerts for dashboard:',
+			error instanceof Error ? error.message : error
+		);
+		return {homesWithoutActivity: [], activitiesNeedingAnswer: []};
 	}
 }
 
@@ -73,6 +90,7 @@ export async function GET() {
 			glucoseReminders,
 			taskAlerts,
 			appointmentAlerts,
+			activityAlerts,
 		] = await Promise.all([
 			getPendingISPFileAcknowledgments(userId),
 			getMemos({clerkUserId: userId, unreadOnly: true, limit: 20}),
@@ -81,6 +99,7 @@ export async function GET() {
 			getGlucoseRemindersForUser(userId),
 			taskAlertsOrEmpty(userId),
 			appointmentAlertsOrEmpty(userId),
+			activityAlertsOrEmpty(userId),
 		]);
 
 		const unreadMemos = memoRows.map((r) => r.memo);
@@ -94,6 +113,7 @@ export async function GET() {
 			overdueTasks: taskAlerts.overdueTasks,
 			tasksDueToday: taskAlerts.tasksDueToday,
 			...appointmentAlerts,
+			...activityAlerts,
 		});
 	} catch (error: any) {
 		console.error('Error building dashboard notifications:', error);

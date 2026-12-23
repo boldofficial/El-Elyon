@@ -1,0 +1,725 @@
+'use client';
+
+// src/components/care/HomeActivities.tsx
+//
+// The parts of the weekly recreation activity, shared by the shift calendar,
+// the Recreation screen and the resident's history:
+//   useActivityData     – loads from /api/care/activities and stays fresh
+//   HomeActivityWeek    – "this week: done / planned / not done yet"
+//   HomeActivityButtons – Log and Plan, with the form they open
+//   HomeActivityList    – a list of activities and what can be done to each
+//
+// Logging has to be quick: what, where, and today's date and everyone who
+// lives at the home already filled in. Every rule about who may change what is
+// decided on the server; these components show the buttons it allows.
+
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {toast} from 'sonner';
+import type {
+	ActivityCalendar,
+	ActivityHome,
+	ActivityPerson,
+	HomeActivityDto,
+} from '@/db/queries/home-activities';
+import {LATE_ENTRY_MAX_DAYS, daysBetween, shiftDate} from '@/lib/care-log-policy';
+import {
+	ACTIVITY_NOTE_MAX,
+	ACTIVITY_OTHER_MAX,
+	ACTIVITY_PLACE_MAX,
+	ACTIVITY_TYPES,
+	AT_HOME_PLACE,
+	HOME_ACTIVITIES_CHANGED_EVENT,
+	PLAN_AHEAD_MAX_DAYS,
+	livedHereOn,
+	type ActivityType,
+} from '@/lib/home-activities';
+
+export const INPUT =
+	'w-full border rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-green-600 disabled:bg-gray-100 disabled:text-gray-500';
+export const LABEL = 'block text-sm font-medium text-gray-700 mb-1';
+export const PRIMARY =
+	'px-4 py-2 text-sm font-medium rounded-md bg-green-700 text-white hover:bg-green-800 disabled:opacity-50';
+const SECONDARY =
+	'px-4 py-2 text-sm font-medium rounded-md border bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50';
+
+export function formatDay(isoDate: string, opts: Intl.DateTimeFormatOptions = {weekday: 'long'}) {
+	const [y, m, d] = isoDate.split('-').map(Number);
+	return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
+}
+
+export async function sendJson(url: string, method: string, body: unknown) {
+	const res = await fetch(url, {
+		method,
+		headers: {'Content-Type': 'application/json'},
+		body: JSON.stringify(body),
+	});
+	const data = await res.json().catch(() => ({}));
+	if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+}
+
+// ---------------------------------------------------------------------------
+
+/**
+ * Loads `/api/care/activities?<query>` and reloads it when any activity
+ * changes. An empty query waits. The last good answer stays up while the next
+ * one loads, so check it is the one asked for if that matters.
+ */
+export function useActivityData<T>(query: string) {
+	const [data, setData] = useState<T | null>(null);
+	const [failed, setFailed] = useState(false);
+	const latest = useRef(0);
+
+	const refresh = useCallback(async () => {
+		if (!query) return;
+		// Months can be flicked through faster than they load; only the last
+		// request asked for may fill the screen.
+		const request = ++latest.current;
+		try {
+			const res = await fetch(`/api/care/activities?${query}`);
+			if (!res.ok) throw new Error('Failed to load activities');
+			const body: T = await res.json();
+			if (request !== latest.current) return;
+			setData(body);
+			setFailed(false);
+		} catch {
+			if (request === latest.current) setFailed(true);
+		}
+	}, [query]);
+
+	useEffect(() => {
+		const first = setTimeout(refresh, 0);
+		window.addEventListener(HOME_ACTIVITIES_CHANGED_EVENT, refresh);
+		window.addEventListener('focus', refresh);
+		return () => {
+			clearTimeout(first);
+			window.removeEventListener(HOME_ACTIVITIES_CHANGED_EVENT, refresh);
+			window.removeEventListener('focus', refresh);
+		};
+	}, [refresh]);
+
+	return {data, failed, refresh};
+}
+
+// ---------------------------------------------------------------------------
+
+type FormState = {
+	/** The activity being corrected or answered; null for a new one. */
+	activity: HomeActivityDto | null;
+	action: 'create' | 'edit' | 'done';
+	/** What it will be once saved. */
+	status: 'planned' | 'done';
+	location: string;
+	activityDate: string;
+	type: ActivityType | '';
+	typeOther: string;
+	place: string;
+	note: string;
+	/** Everyone is ticked; this holds only the ones unticked. */
+	stayed: ReadonlySet<string>;
+};
+
+const WEEK_STYLES = {
+	done: 'text-green-800',
+	planned: 'text-gray-900',
+	not_yet: 'text-amber-800',
+	missed: 'text-amber-800',
+} as const;
+
+function weekText({status, label, date}: ActivityHome['week'], today: string) {
+	const when = date === today ? 'today' : date ? formatDay(date) : '';
+	if (status === 'done') return `Done: ${label}, ${when}`;
+	if (status === 'planned') return `Planned: ${label}, ${when}`;
+	return 'Not done yet';
+}
+
+/** This week's standing for each of the caller's homes, and the two buttons. */
+export function HomeActivityWeek({
+	data,
+	failed,
+	onRetry,
+	selectedDay,
+}: {
+	data: ActivityCalendar | null;
+	failed: boolean;
+	onRetry: () => void;
+	/** The day picked on the calendar; the form starts on it when it fits. */
+	selectedDay: string;
+}) {
+	if (!data) {
+		return failed ? (
+			<div className="bg-white rounded-lg shadow-sm border px-4 py-3 text-sm">
+				<span className="text-red-700">Recreation activities could not be loaded.</span>{' '}
+				<button
+					type="button"
+					onClick={onRetry}
+					className="font-medium text-blue-700 hover:underline">
+					Try again
+				</button>
+			</div>
+		) : null;
+	}
+	if (data.homes.length === 0) return null;
+
+	return (
+		<section
+			aria-labelledby="home-activity-title"
+			className="bg-white rounded-lg shadow-sm border px-4 py-3">
+			<h3 id="home-activity-title" className="font-semibold text-gray-900">
+				This week&apos;s recreation activity
+			</h3>
+			<ul className="mt-1 space-y-0.5">
+				{data.homes.map((home) => (
+					<li key={home.location} className="text-sm">
+						{data.homes.length > 1 && (
+							<span className="text-gray-600">{home.location}: </span>
+						)}
+						<span className={`font-medium ${WEEK_STYLES[home.week.status]}`}>
+							{weekText(home.week, data.today)}
+						</span>
+					</li>
+				))}
+			</ul>
+			<div className="mt-3">
+				<HomeActivityButtons data={data} day={selectedDay} />
+			</div>
+		</section>
+	);
+}
+
+/** Log and Plan, and the form they open. */
+export function HomeActivityButtons({
+	data,
+	day,
+	location,
+	logOnly,
+}: {
+	data: ActivityCalendar;
+	/** The form starts on this day when it fits, otherwise on today. */
+	day: string;
+	/** The home to start on; otherwise asked when there is more than one. */
+	location?: string;
+	logOnly?: boolean;
+}) {
+	const [form, setForm] = useState<FormState | null>(null);
+
+	const open = (status: 'planned' | 'done') => {
+		const daysBack = daysBetween(day, data.today);
+		const fits =
+			status === 'done' ? daysBack >= 0 && daysBack <= LATE_ENTRY_MAX_DAYS : daysBack <= 0;
+		setForm({
+			activity: null,
+			action: 'create',
+			status,
+			location: location ?? (data.homes.length === 1 ? data.homes[0].location : ''),
+			activityDate: fits ? day : data.today,
+			type: '',
+			typeOther: '',
+			place: '',
+			note: '',
+			stayed: new Set(),
+		});
+	};
+
+	return (
+		<>
+			<div className="flex flex-wrap gap-2">
+				<button type="button" onClick={() => open('done')} className={PRIMARY}>
+					Log activity
+				</button>
+				{!logOnly && (
+					<button type="button" onClick={() => open('planned')} className={SECONDARY}>
+						Plan ahead
+					</button>
+				)}
+			</div>
+			{form && <ActivityDialog initial={form} data={data} onClose={() => setForm(null)} />}
+		</>
+	);
+}
+
+// ---------------------------------------------------------------------------
+
+/** Activities, with whatever this person may do to each. */
+export function HomeActivityList({
+	data,
+	activities,
+	showDay,
+}: {
+	data: ActivityCalendar | null;
+	activities: HomeActivityDto[];
+	/** Say which day each was on, where the list covers more than one. */
+	showDay?: boolean;
+}) {
+	const [form, setForm] = useState<FormState | null>(null);
+	const [closing, setClosing] = useState<{
+		activity: HomeActivityDto;
+		action: 'not_done' | 'void';
+	} | null>(null);
+	if (!data || activities.length === 0) return null;
+
+	const open = (activity: HomeActivityDto, action: 'edit' | 'done') =>
+		setForm({
+			activity,
+			action,
+			status: action === 'done' || activity.status === 'done' ? 'done' : 'planned',
+			location: activity.location,
+			activityDate: activity.activityDate,
+			type: activity.type as ActivityType,
+			typeOther: activity.typeOther ?? '',
+			place: activity.place,
+			note: activity.note ?? '',
+			stayed: new Set(activity.stayedBehind.map((p) => p.id)),
+		});
+
+	const names = (people: ActivityPerson[]) => people.map((p) => p.name).join(', ');
+	const link = 'text-xs font-medium text-blue-700 hover:underline py-1';
+
+	return (
+		<>
+			<ul className="mt-2 space-y-2" aria-label="Recreation activities">
+				{activities.map((a) => (
+					<li key={a.id} className="flex gap-2">
+						<span
+							aria-hidden="true"
+							className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border-2 ${
+								a.status === 'done'
+									? 'border-green-700 bg-green-700'
+									: a.status === 'planned'
+										? 'border-green-700 bg-white'
+										: 'border-gray-400 bg-white'
+							}`}></span>
+						<div className="min-w-0">
+							<p className="text-sm font-medium text-gray-900 break-words">
+								{showDay &&
+									`${formatDay(a.activityDate, {weekday: 'short', month: 'short', day: 'numeric'})}: `}
+								{a.label} · {a.place}
+							</p>
+							<p className="text-xs text-gray-600 break-words">
+								{a.status === 'done'
+									? `Went: ${names(a.tookPart)}`
+									: a.status === 'not_done'
+										? `Did not happen${a.statusReason ? `: ${a.statusReason}` : ''}`
+										: a.needsAnswer
+											? 'Planned. Did this happen?'
+											: 'Planned'}
+								{data.homes.length > 1 && ` · ${a.location}`}
+							</p>
+							{a.stayedBehind.length > 0 && (
+								<p className="text-xs text-gray-600 break-words">
+									Did not go: {names(a.stayedBehind)}
+								</p>
+							)}
+							{a.note && <p className="text-xs text-gray-600 break-words">{a.note}</p>}
+							<p className="text-xs text-gray-500">
+								{a.status === 'planned' ? 'Planned' : 'Logged'} by {a.recordedByName}
+							</p>
+							<div className="flex flex-wrap gap-x-4">
+								{a.canMarkDone && (
+									<button type="button" className={link} onClick={() => open(a, 'done')}>
+										It happened
+									</button>
+								)}
+								{a.canMarkNotDone && (
+									<button
+										type="button"
+										className={link}
+										onClick={() => setClosing({activity: a, action: 'not_done'})}>
+										Didn&apos;t happen
+									</button>
+								)}
+								{a.canEdit && (
+									<button type="button" className={link} onClick={() => open(a, 'edit')}>
+										Edit
+									</button>
+								)}
+								{a.canVoid && (
+									<button
+										type="button"
+										className={link}
+										onClick={() => setClosing({activity: a, action: 'void'})}>
+										Entered by mistake
+									</button>
+								)}
+							</div>
+						</div>
+					</li>
+				))}
+			</ul>
+			{form && <ActivityDialog initial={form} data={data} onClose={() => setForm(null)} />}
+			{closing && <CloseDialog {...closing} onClose={() => setClosing(null)} />}
+		</>
+	);
+}
+
+// ---------------------------------------------------------------------------
+
+function Dialog({
+	titleId,
+	onClose,
+	onSubmit,
+	children,
+}: {
+	titleId: string;
+	onClose: () => void;
+	onSubmit: (e: React.FormEvent) => void;
+	children: React.ReactNode;
+}) {
+	return (
+		<div
+			className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby={titleId}
+			onKeyDown={(e) => {
+				if (e.key === 'Escape') onClose();
+			}}>
+			<form
+				onSubmit={onSubmit}
+				className="bg-white rounded-lg shadow-xl w-full max-w-lg my-4 sm:my-8 p-5 space-y-4">
+				{children}
+			</form>
+		</div>
+	);
+}
+
+/** Log, plan, correct, or confirm an activity: one form for all four. */
+function ActivityDialog({
+	initial,
+	data,
+	onClose,
+}: {
+	initial: FormState;
+	data: ActivityCalendar;
+	onClose: () => void;
+}) {
+	const [form, setForm] = useState(initial);
+	const [saving, setSaving] = useState(false);
+	const patch = (changes: Partial<FormState>) =>
+		setForm((current) => ({...current, ...changes}));
+	const {activity, action} = form;
+	const done = form.status === 'done';
+	const {today} = data;
+
+	// Who could have gone: people living at the home that day, plus anyone
+	// already on the entry who has since moved out.
+	const people: ActivityPerson[] = (
+		data.homes.find((home) => home.location === form.location)?.residents ?? []
+	).filter((r) => livedHereOn(r.placedOn, form.activityDate));
+	for (const p of activity ? [...activity.tookPart, ...activity.stayedBehind] : []) {
+		if (!people.some((known) => known.id === p.id)) people.push(p);
+	}
+	const went = people.filter((p) => !form.stayed.has(p.id));
+
+	const sameDay = data.activities.filter(
+		(a) =>
+			a.id !== activity?.id &&
+			a.status !== 'not_done' &&
+			a.location === form.location &&
+			a.activityDate === form.activityDate
+	);
+
+	// An older entry keeps its own date while its other details are corrected.
+	const earliest = done ? shiftDate(today, -LATE_ENTRY_MAX_DAYS) : today;
+	const minDate = activity && activity.activityDate < earliest ? activity.activityDate : earliest;
+
+	const chooseType = (type: ActivityType) => {
+		const atHome = ACTIVITY_TYPES.find((t) => t.key === type)?.atHome;
+		// Fill in "At home", and clear it again if they change their mind, but
+		// never touch a place somebody typed.
+		let place = form.place;
+		if (atHome && !place.trim()) place = AT_HOME_PLACE;
+		if (!atHome && place === AT_HOME_PLACE) place = '';
+		patch({type, place});
+	};
+
+	const toggle = (id: string) => {
+		const stayed = new Set(form.stayed);
+		if (!stayed.delete(id)) stayed.add(id);
+		patch({stayed});
+	};
+
+	async function submit(e: React.FormEvent) {
+		e.preventDefault();
+		if (!form.type) {
+			toast.error('Choose what the activity is');
+			return;
+		}
+		if (done && went.length === 0) {
+			toast.error('Choose at least one resident who went');
+			return;
+		}
+		setSaving(true);
+		try {
+			const fields = {
+				activityDate: form.activityDate,
+				type: form.type,
+				typeOther: form.typeOther,
+				place: form.place,
+				note: form.note,
+				...(done && {tookPart: went.map((p) => p.id)}),
+			};
+			if (activity) {
+				await sendJson(`/api/care/activities/${activity.id}`, 'PATCH', {...fields, action});
+			} else {
+				await sendJson('/api/care/activities', 'POST', {
+					...fields,
+					status: form.status,
+					location: form.location,
+				});
+			}
+			toast.success(
+				action === 'edit' ? 'Changes saved' : done ? 'Activity logged' : 'Activity planned'
+			);
+			window.dispatchEvent(new Event(HOME_ACTIVITIES_CHANGED_EVENT));
+			onClose();
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : 'Could not save the activity');
+			setSaving(false);
+		}
+	}
+
+	const title =
+		action === 'edit'
+			? 'Edit activity'
+			: action === 'done'
+				? 'Confirm what happened'
+				: done
+					? 'Log an activity'
+					: 'Plan an activity';
+
+	return (
+		<Dialog titleId="activity-form-title" onClose={onClose} onSubmit={submit}>
+			<h3 id="activity-form-title" className="text-lg font-semibold text-gray-900">
+				{title}
+			</h3>
+
+			{/* An activity for another home is a different activity. */}
+			{!activity && data.homes.length > 1 && (
+				<div>
+					<label htmlFor="activity-home" className={LABEL}>
+						Home
+					</label>
+					<select
+						id="activity-home"
+						className={INPUT}
+						value={form.location}
+						required
+						onChange={(e) => patch({location: e.target.value, stayed: new Set()})}>
+						<option value="" disabled>
+							Choose a home
+						</option>
+						{data.homes.map((home) => (
+							<option key={home.location} value={home.location}>
+								{home.location}
+							</option>
+						))}
+					</select>
+				</div>
+			)}
+
+			<fieldset>
+				<legend className={LABEL}>
+					{done ? 'What did you do?' : 'What are you planning?'}
+				</legend>
+				<div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+					{ACTIVITY_TYPES.map((type) => (
+						<label
+							key={type.key}
+							className={`relative flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm focus-within:ring-2 focus-within:ring-green-600 ${
+								form.type === type.key
+									? 'border-green-700 bg-green-50 font-medium text-green-900'
+									: 'text-gray-700 hover:bg-gray-50'
+							}`}>
+							<input
+								type="radio"
+								name="activity-type"
+								className="sr-only"
+								checked={form.type === type.key}
+								onChange={() => chooseType(type.key)}
+							/>
+							<span aria-hidden="true">{type.icon}</span>
+							{type.label}
+						</label>
+					))}
+				</div>
+			</fieldset>
+
+			{form.type === 'other' && (
+				<div>
+					<label htmlFor="activity-other" className={LABEL}>
+						What was it?
+					</label>
+					<input
+						id="activity-other"
+						className={INPUT}
+						value={form.typeOther}
+						maxLength={ACTIVITY_OTHER_MAX}
+						required
+						autoFocus
+						onChange={(e) => patch({typeOther: e.target.value})}
+					/>
+				</div>
+			)}
+
+			<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<div>
+					<label htmlFor="activity-place" className={LABEL}>
+						Where?
+					</label>
+					<input
+						id="activity-place"
+						className={INPUT}
+						value={form.place}
+						maxLength={ACTIVITY_PLACE_MAX}
+						required
+						placeholder="Name of the place"
+						onChange={(e) => patch({place: e.target.value})}
+					/>
+				</div>
+				<div>
+					<label htmlFor="activity-date" className={LABEL}>
+						Date
+					</label>
+					<input
+						id="activity-date"
+						type="date"
+						className={INPUT}
+						value={form.activityDate}
+						min={minDate}
+						max={done ? today : shiftDate(today, PLAN_AHEAD_MAX_DAYS)}
+						required
+						onChange={(e) => patch({activityDate: e.target.value})}
+					/>
+				</div>
+			</div>
+
+			{sameDay.length > 0 && (
+				<p className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900">
+					Already on this day: {sameDay.map((a) => `${a.label} at ${a.place}`).join(', ')}.
+					{done &&
+						sameDay.some((a) => a.status === 'planned') &&
+						' If this is the one that was planned, close this and choose “It happened” on the calendar.'}
+				</p>
+			)}
+
+			{done && form.location && (
+				<fieldset>
+					<legend className={LABEL}>Who went? Untick anyone who did not go.</legend>
+					{people.length === 0 ? (
+						<p className="text-sm text-gray-600">Nobody was living at this home on that day.</p>
+					) : (
+						<div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+							{people.map((p) => (
+								<label
+									key={p.id}
+									className="flex min-h-[40px] cursor-pointer items-center gap-2.5 text-sm text-gray-900">
+									<input
+										type="checkbox"
+										className="h-5 w-5 shrink-0 accent-green-700"
+										checked={!form.stayed.has(p.id)}
+										onChange={() => toggle(p.id)}
+									/>
+									{p.name}
+								</label>
+							))}
+						</div>
+					)}
+				</fieldset>
+			)}
+
+			<div>
+				<label htmlFor="activity-note" className={LABEL}>
+					Note <span className="font-normal text-gray-500">(optional)</span>
+				</label>
+				<textarea
+					id="activity-note"
+					className={INPUT}
+					rows={2}
+					maxLength={ACTIVITY_NOTE_MAX}
+					value={form.note}
+					onChange={(e) => patch({note: e.target.value})}
+				/>
+			</div>
+
+			<div className="flex justify-end gap-2">
+				<button type="button" onClick={onClose} disabled={saving} className={SECONDARY}>
+					Close
+				</button>
+				<button type="submit" disabled={saving} className={PRIMARY}>
+					{saving
+						? 'Saving...'
+						: action === 'edit'
+							? 'Save changes'
+							: done
+								? 'Log activity'
+								: 'Save plan'}
+				</button>
+			</div>
+		</Dialog>
+	);
+}
+
+/** "It didn't happen" and "entered by mistake": an optional reason, then done. */
+function CloseDialog({
+	activity,
+	action,
+	onClose,
+}: {
+	activity: HomeActivityDto;
+	action: 'not_done' | 'void';
+	onClose: () => void;
+}) {
+	const [reason, setReason] = useState('');
+	const [saving, setSaving] = useState(false);
+	const mistake = action === 'void';
+
+	async function submit(e: React.FormEvent) {
+		e.preventDefault();
+		setSaving(true);
+		try {
+			await sendJson(`/api/care/activities/${activity.id}`, 'PATCH', {action, reason});
+			toast.success(mistake ? 'Marked as entered by mistake' : 'Marked as not done');
+			window.dispatchEvent(new Event(HOME_ACTIVITIES_CHANGED_EVENT));
+			onClose();
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : 'Could not save');
+			setSaving(false);
+		}
+	}
+
+	return (
+		<Dialog titleId="activity-close-title" onClose={onClose} onSubmit={submit}>
+			<h3 id="activity-close-title" className="text-lg font-semibold text-gray-900">
+				{mistake ? 'Entered by mistake?' : 'It didn’t happen?'}
+			</h3>
+			<p className="text-sm text-gray-700">
+				{activity.label} at {activity.place},{' '}
+				{formatDay(activity.activityDate, {weekday: 'long', month: 'long', day: 'numeric'})}.
+				It will come off the calendar
+				{mistake ? ' and will not count for the week' : ''}. This cannot be undone here.
+			</p>
+			<div>
+				<label htmlFor="activity-reason" className={LABEL}>
+					Reason <span className="font-normal text-gray-500">(optional)</span>
+				</label>
+				<input
+					id="activity-reason"
+					className={INPUT}
+					value={reason}
+					maxLength={ACTIVITY_NOTE_MAX}
+					autoFocus
+					placeholder={mistake ? '' : 'e.g. Bad weather'}
+					onChange={(e) => setReason(e.target.value)}
+				/>
+			</div>
+			<div className="flex justify-end gap-2">
+				<button type="button" onClick={onClose} disabled={saving} className={SECONDARY}>
+					Close
+				</button>
+				<button type="submit" disabled={saving} className={PRIMARY}>
+					{saving ? 'Saving...' : mistake ? 'Mark as mistake' : 'Mark as not done'}
+				</button>
+			</div>
+		</Dialog>
+	);
+}

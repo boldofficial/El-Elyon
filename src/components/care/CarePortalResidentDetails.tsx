@@ -12,6 +12,7 @@ import CarbLogWorkspace from './CarbLogWorkspace';
 import GlucoseLogWorkspace from './GlucoseLogWorkspace';
 import TasksWorkspace from '../shared/TasksWorkspace';
 import ResidentAppointments from './ResidentAppointments';
+import ResidentRecreation from './ResidentRecreation';
 import ResidentPlansTab from './ResidentPlansTab';
 import {formatResidentDate} from '@/lib/resident-status';
 
@@ -61,6 +62,7 @@ type TabType =
 	| 'blood-sugar'
 	| 'tasks'
 	| 'appointments'
+	| 'recreation'
 	| 'incidents'
 	| 'history'
 	| 'documents'
@@ -148,6 +150,7 @@ export default function CarePortalResidentDetails({
 			heading: 'Care',
 			tabs: [
 				{id: 'appointments', label: 'Appointments', icon: '📅'},
+				{id: 'recreation', label: 'Recreation', icon: '🎳'},
 				{id: 'incidents', label: 'Incident Reports', icon: '⚠️'},
 				{id: 'history', label: 'Log History', icon: '📜'},
 			],
@@ -374,6 +377,10 @@ export default function CarePortalResidentDetails({
 
 					{activeTab === 'appointments' && (
 						<ResidentAppointments residentId={resident.id} />
+					)}
+
+					{activeTab === 'recreation' && (
+						<ResidentRecreation residentId={resident.id} />
 					)}
 
 					{activeTab === 'incidents' && (

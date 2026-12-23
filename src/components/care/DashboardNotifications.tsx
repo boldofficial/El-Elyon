@@ -20,6 +20,8 @@ import {
 } from '@/lib/blood-glucose';
 import type {TaskDto} from '@/db/queries/tasks';
 import type {AppointmentSummary} from '@/db/queries/appointments';
+import type {ActivityAlerts} from '@/db/queries/home-activities';
+import {HOME_ACTIVITIES_CHANGED_EVENT} from '@/lib/home-activities';
 
 interface PendingIspAck {
 	ispFileId: string;
@@ -102,6 +104,11 @@ const SEVERITY_ACCENT: Record<string, string> = {
 	low: 'border-blue-300',
 };
 
+const NO_ACTIVITY_ALERTS: ActivityAlerts = {
+	homesWithoutActivity: [],
+	activitiesNeedingAnswer: [],
+};
+
 const PRIORITY_STYLES: Record<string, string> = {
 	urgent: 'bg-red-100 text-red-800 border-red-200',
 	high: 'bg-orange-100 text-orange-800 border-orange-200',
@@ -120,6 +127,7 @@ export default function DashboardNotifications() {
 	// Appointments are quiet feed items only: no banner (decision 5).
 	const [apptsComingUp, setApptsComingUp] = useState<AppointmentSummary[]>([]);
 	const [apptsNeedingOutcome, setApptsNeedingOutcome] = useState<AppointmentSummary[]>([]);
+	const [activityAlerts, setActivityAlerts] = useState<ActivityAlerts>(NO_ACTIVITY_ALERTS);
 	const [loading, setLoading] = useState(true);
 	const [acking, setAcking] = useState<string | null>(null);
 	const [viewingIsp, setViewingIsp] = useState<PendingIspAck | null>(null);
@@ -137,6 +145,10 @@ export default function DashboardNotifications() {
 			setTasksDueToday(data.tasksDueToday || []);
 			setApptsComingUp(data.appointmentsComingUp || []);
 			setApptsNeedingOutcome(data.appointmentsNeedingOutcome || []);
+			setActivityAlerts({
+				homesWithoutActivity: data.homesWithoutActivity || [],
+				activitiesNeedingAnswer: data.activitiesNeedingAnswer || [],
+			});
 		} catch (error) {
 			console.error('Error loading dashboard notifications:', error);
 		} finally {
@@ -146,6 +158,10 @@ export default function DashboardNotifications() {
 
 	useEffect(() => {
 		fetchNotifications();
+		// Logging an activity beside this list should clear its reminder.
+		window.addEventListener(HOME_ACTIVITIES_CHANGED_EVENT, fetchNotifications);
+		return () =>
+			window.removeEventListener(HOME_ACTIVITIES_CHANGED_EVENT, fetchNotifications);
 	}, [fetchNotifications]);
 
 	const handleAcknowledge = async (ispFileId: string) => {
@@ -217,6 +233,8 @@ export default function DashboardNotifications() {
 		tasksDueToday.length +
 		apptsComingUp.length +
 		apptsNeedingOutcome.length +
+		activityAlerts.activitiesNeedingAnswer.length +
+		activityAlerts.homesWithoutActivity.length +
 		glucoseOpen.length +
 		carbOpen.length +
 		routineReminders.length;
@@ -352,6 +370,33 @@ export default function DashboardNotifications() {
 					))}
 					{apptsNeedingOutcome.map((a) => (
 						<AppointmentRow key={`appt-${a.id}`} appointment={a} />
+					))}
+					{activityAlerts.activitiesNeedingAnswer.map((a) => (
+						<Row
+							key={`activity-${a.id}`}
+							source="🎳 Recreation"
+							title={`Did this happen? ${a.label} at ${a.place}`}
+							meta={a.location}
+							accent="border-green-600">
+							Planned for{' '}
+							{new Date(`${a.activityDate}T00:00:00`).toLocaleDateString(undefined, {
+								weekday: 'long',
+								month: 'short',
+								day: 'numeric',
+							})}
+							<span className="text-gray-500"> · pick that day on the calendar to answer</span>
+						</Row>
+					))}
+					{activityAlerts.homesWithoutActivity.map((home) => (
+						<Row
+							key={`no-activity-${home}`}
+							source="🎳 Recreation"
+							title="No activity logged this week"
+							meta={home}
+							accent="border-green-600">
+							Every home does at least one a week, Sunday to Saturday
+							<span className="text-gray-500"> · choose Log activity above the calendar</span>
+						</Row>
 					))}
 					{scheduledRows(glucoseOpen, '🩸 Blood sugar', 'Blood Sugar')}
 					{scheduledRows(carbOpen, '🍞 Carb log', 'Carb Log')}

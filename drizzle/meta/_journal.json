@@ -239,6 +239,13 @@
       "when": 1797656595626,
       "tag": "0033_isp_copy_links",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797916541315,
+      "tag": "0034_add_home_activities",
+      "breakpoints": true
     }
   ]
 }
