@@ -6,13 +6,22 @@ import {
 	activityLabel,
 	activityPermissions,
 	canExplainWeek,
+	canManageRecreation,
 	canSeeHome,
+	homeChoice,
 	livedHereOn,
+	loggedWhen,
+	matchesSuggestion,
 	needsAnswer,
 	overviewWeekStatus,
+	shouldAskTonight,
 	shouldRemindForWeek,
+	suggestionReaches,
+	suggestionsOpen,
 	tallyWeeks,
+	tonightQuestion,
 	validateActivityInput,
+	validateSuggestion,
 	validateTookPart,
 	validateWeekReason,
 	weekEndOf,
@@ -257,4 +266,123 @@ test('a reason is picked from the list, for a real week; Other needs a note', ()
 	assert.throws(() => validateWeekReason({...raw, reason: 'lazy'}), /Choose a reason/);
 	assert.throws(() => validateWeekReason({...raw, reason: 'other', note: ' '}), /what the reason/);
 	assert.equal(validateWeekReason({...raw, reason: 'other', note: 'Van broke'}).note, 'Van broke');
+});
+
+// ---------------------------------------------------------------------------
+// Suggestions
+// ---------------------------------------------------------------------------
+
+const OAK = 'Oak House';
+const suggest = (raw: Record<string, unknown> = {}) =>
+	validateSuggestion(
+		{weekStart: '2026-12-27', type: 'bowling', ...raw},
+		{today: '2026-12-23', homes: [HOME, OAK]}
+	);
+
+test('the recreation privilege posts for every home but does not open other homes', () => {
+	const manager: ActivityViewer = {...outsider, managesRecreation: true};
+	assert.equal(canManageRecreation(manager), true);
+	assert.equal(canManageRecreation(admin), true);
+	assert.equal(canManageRecreation(supervisor), false, 'not every supervisor');
+	assert.equal(canSeeHome(manager, HOME), false);
+	const plan: ActivityFacts = {
+		location: HOME,
+		...at('2026-12-23', 'planned'),
+		recordedAt: new Date('2026-12-23T12:00:00Z'),
+	};
+	assert.deepEqual(
+		activityPermissions(manager, plan, '2026-12-23', new Date('2026-12-23T12:00:00Z')),
+		{canEdit: false, canMarkDone: false, canMarkNotDone: false, canVoid: false}
+	);
+	assert.equal(canExplainWeek(manager, HOME, '2026-12-13', 'missed', '2026-12-23'), false);
+});
+
+test('only the activity and the week are needed; everything else is optional', () => {
+	assert.deepEqual(suggest(), {
+		weekStart: '2026-12-27',
+		locations: null,
+		type: 'bowling',
+		typeOther: null,
+		place: null,
+		note: null,
+	});
+	assert.equal(suggest({type: 'home_activity'}).place, 'At home');
+	assert.throws(() => suggest({type: 'other'}), /what the activity/);
+	assert.throws(() => suggest({type: undefined}), /what to suggest/);
+});
+
+test('a suggestion is for a week, and never carries a day', () => {
+	assert.equal('activityDate' in suggest({activityDate: '2026-12-30'}), false);
+	assert.throws(() => suggest({weekStart: '2026-12-28'}), /Choose a week/, 'not a Sunday');
+	assert.equal(suggest({weekStart: '2026-12-20'}).weekStart, '2026-12-20', 'this week');
+	assert.throws(() => suggest({weekStart: '2026-12-13'}), /already over/);
+	assert.throws(() => suggest({weekStart: '2028-01-02'}), /too far/);
+	assert.equal(suggestionsOpen('2026-12-20', '2026-12-26'), true, 'open through Saturday');
+	assert.equal(suggestionsOpen('2026-12-20', '2026-12-27'), false);
+});
+
+test('every home by default, and homes can be left out', () => {
+	assert.equal(suggest({locations: [OAK, HOME]}).locations, null, 'all ticked is every home');
+	const oakOnly = suggest({locations: [OAK]});
+	assert.deepEqual(oakOnly.locations, [OAK]);
+	assert.equal(suggestionReaches(oakOnly, OAK), true);
+	assert.equal(suggestionReaches(oakOnly, HOME), false);
+	assert.equal(suggestionReaches(suggest(), 'Opened later'), true);
+	assert.throws(() => suggest({locations: []}), /at least one/);
+	assert.throws(() => suggest({locations: ['Nowhere']}), /from the list/);
+	assert.throws(() => suggest({locations: 'Oak House'}), /from the list/);
+});
+
+test('any day of the week matches the suggestion; another week, home or activity does not', () => {
+	const suggestion = suggest({locations: [HOME]});
+	const did = {location: HOME, activityDate: '2026-12-27', type: 'bowling', typeOther: null};
+	for (const day of ['2026-12-27', '2026-12-30', '2027-01-02']) {
+		assert.equal(matchesSuggestion({...did, activityDate: day}, suggestion), true, day);
+	}
+	assert.equal(matchesSuggestion({...did, activityDate: '2027-01-03'}, suggestion), false);
+	assert.equal(matchesSuggestion({...did, location: OAK}, suggestion), false);
+	assert.equal(matchesSuggestion({...did, type: 'movies'}, suggestion), false);
+});
+
+test('what a home did outranks what it planned, and a pick outranks its own idea', () => {
+	const own = (status: ActivityStatus) => ({status, suggestionId: null});
+	const pick = (status: ActivityStatus) => ({status, suggestionId: 's1'});
+	assert.equal(homeChoice([]), null);
+	assert.equal(homeChoice([own('not_done')]), null);
+	assert.deepEqual(homeChoice([pick('planned'), own('done')]), {
+		kind: 'own',
+		activity: own('done'),
+	});
+	assert.equal(homeChoice([own('done'), pick('done')])?.kind, 'picked');
+	assert.equal(homeChoice([pick('planned')])?.kind, 'picked');
+});
+
+// ---------------------------------------------------------------------------
+// The same evening
+// ---------------------------------------------------------------------------
+
+test('tonight asks from 5 PM about a plan for today, and hands over at midnight', () => {
+	const plan = at('2026-12-23', 'planned');
+	assert.equal(shouldAskTonight(plan, '2026-12-23', 16 * 60 + 59), false, '4:59 PM');
+	assert.equal(shouldAskTonight(plan, '2026-12-23', 17 * 60), true, '5:00 PM');
+	assert.equal(shouldAskTonight(plan, '2026-12-23', 23 * 60 + 59), true);
+	assert.equal(shouldAskTonight(at('2026-12-24', 'planned'), '2026-12-23', 1200), false, 'tomorrow');
+	for (const status of ['done', 'not_done', 'void'] as const) {
+		assert.equal(shouldAskTonight(at('2026-12-23', status), '2026-12-23', 1200), false, status);
+	}
+	// Never both questions at once, and never neither.
+	for (const [today, minute] of [['2026-12-23', 1200], ['2026-12-24', 0], ['2026-12-24', 1200]] as const) {
+		assert.notEqual(shouldAskTonight(plan, today, minute), needsAnswer(plan, today), today);
+	}
+});
+
+test('tonight reads naturally for every activity on the list', () => {
+	assert.equal(tonightQuestion('bowling', null), 'Back from bowling?');
+	assert.equal(tonightQuestion('movies', null), 'Back from the movies?');
+	assert.equal(tonightQuestion('home_activity', null), 'Did this happen today? Games or crafts at home');
+	assert.equal(tonightQuestion('other', 'Pottery class'), 'Did this happen today? Pottery class');
+});
+
+test('when it was logged', () => {
+	assert.deepEqual([-1, 0, 1, 3].map(loggedWhen), ['same day', 'same day', '1 day later', '3 days later']);
 });

@@ -64,3 +64,23 @@ export function computeOperationalDate(instant: Date, timeZone: string): string 
 
   return `${year}-${month}-${day}`;
 }
+
+/**
+ * Minutes since midnight on the organization's clock at the given instant,
+ * e.g. 1020 at 5:00 PM. Pairs with `computeOperationalDate`: pass both the
+ * same instant so the day and the time cannot disagree around midnight.
+ */
+export function computeOperationalMinute(instant: Date, timeZone: string): number {
+  if (!isValidIanaTimeZone(timeZone) || !Number.isFinite(instant?.getTime?.())) {
+    throw new InvalidOperationalTimeZoneError(timeZone);
+  }
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(instant);
+  const read = (type: "hour" | "minute") =>
+    Number(parts.find((part) => part.type === type)?.value);
+  return read("hour") * 60 + read("minute");
+}

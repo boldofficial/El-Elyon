@@ -246,6 +246,13 @@
       "when": 1797916541315,
       "tag": "0034_add_home_activities",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798044831085,
+      "tag": "0035_add_recreation_suggestions",
+      "breakpoints": true
     }
   ]
 }

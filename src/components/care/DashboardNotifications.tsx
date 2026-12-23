@@ -22,6 +22,7 @@ import type {TaskDto} from '@/db/queries/tasks';
 import type {AppointmentSummary} from '@/db/queries/appointments';
 import type {ActivityAlerts} from '@/db/queries/home-activities';
 import {HOME_ACTIVITIES_CHANGED_EVENT} from '@/lib/home-activities';
+import {TonightAnswer} from './HomeActivities';
 
 interface PendingIspAck {
 	ispFileId: string;
@@ -104,7 +105,12 @@ const SEVERITY_ACCENT: Record<string, string> = {
 	low: 'border-blue-300',
 };
 
+/** A sleeping or throttled tab can miss a long timer, so look at least hourly. */
+const LONGEST_WAIT_MS = 60 * 60 * 1000;
+
 const NO_ACTIVITY_ALERTS: ActivityAlerts = {
+	activitiesToConfirmTonight: [],
+	askTonightInMs: null,
 	homesWithoutActivity: [],
 	activitiesNeedingAnswer: [],
 };
@@ -146,6 +152,8 @@ export default function DashboardNotifications() {
 			setApptsComingUp(data.appointmentsComingUp || []);
 			setApptsNeedingOutcome(data.appointmentsNeedingOutcome || []);
 			setActivityAlerts({
+				activitiesToConfirmTonight: data.activitiesToConfirmTonight || [],
+				askTonightInMs: data.askTonightInMs ?? null,
 				homesWithoutActivity: data.homesWithoutActivity || [],
 				activitiesNeedingAnswer: data.activitiesNeedingAnswer || [],
 			});
@@ -160,9 +168,21 @@ export default function DashboardNotifications() {
 		fetchNotifications();
 		// Logging an activity beside this list should clear its reminder.
 		window.addEventListener(HOME_ACTIVITIES_CHANGED_EVENT, fetchNotifications);
-		return () =>
+		window.addEventListener('focus', fetchNotifications);
+		return () => {
 			window.removeEventListener(HOME_ACTIVITIES_CHANGED_EVENT, fetchNotifications);
+			window.removeEventListener('focus', fetchNotifications);
+		};
 	}, [fetchNotifications]);
+
+	// With an outing planned for today, look again once 5 PM comes. Each answer
+	// is a new object, so this re-arms until there is nothing left to wait for.
+	useEffect(() => {
+		const wait = activityAlerts.askTonightInMs;
+		if (wait === null) return;
+		const timer = setTimeout(fetchNotifications, Math.min(wait, LONGEST_WAIT_MS));
+		return () => clearTimeout(timer);
+	}, [activityAlerts, fetchNotifications]);
 
 	const handleAcknowledge = async (ispFileId: string) => {
 		setAcking(ispFileId);
@@ -233,6 +253,7 @@ export default function DashboardNotifications() {
 		tasksDueToday.length +
 		apptsComingUp.length +
 		apptsNeedingOutcome.length +
+		activityAlerts.activitiesToConfirmTonight.length +
 		activityAlerts.activitiesNeedingAnswer.length +
 		activityAlerts.homesWithoutActivity.length +
 		glucoseOpen.length +
@@ -371,6 +392,17 @@ export default function DashboardNotifications() {
 					{apptsNeedingOutcome.map((a) => (
 						<AppointmentRow key={`appt-${a.id}`} appointment={a} />
 					))}
+					{activityAlerts.activitiesToConfirmTonight.map((a) => (
+						<Row
+							key={`tonight-${a.id}`}
+							source="🎳 Recreation"
+							title={`${a.question} Log who went.`}
+							meta={a.location}
+							accent="border-green-600">
+							Planned for today at {a.place}
+							<TonightAnswer id={a.id} />
+						</Row>
+					))}
 					{activityAlerts.activitiesNeedingAnswer.map((a) => (
 						<Row
 							key={`activity-${a.id}`}
@@ -394,7 +426,7 @@ export default function DashboardNotifications() {
 							title="No activity logged this week"
 							meta={home}
 							accent="border-green-600">
-							Every home does at least one a week, Sunday to Saturday
+							Every home does at least one a week, on any day up to Saturday
 							<span className="text-gray-500"> · choose Log activity above the calendar</span>
 						</Row>
 					))}

@@ -9,9 +9,14 @@
 // caller saw, so two people answering the same plan at once writes one answer.
 
 import {randomUUID} from 'node:crypto';
-import {and, between, eq, sql} from 'drizzle-orm';
+import {and, between, eq, isNull, sql} from 'drizzle-orm';
 import {db} from '../index';
-import {homeActivities, homeActivityResidents, homeActivityWeekNotes} from '../schema';
+import {
+	homeActivities,
+	homeActivityResidents,
+	homeActivityWeekNotes,
+	recreationSuggestions,
+} from '../schema';
 import {AccessDeniedError, logAudit} from '@/lib/db-helpers';
 import {
 	ActivityValidationError,
@@ -19,12 +24,14 @@ import {
 	canExplainWeek,
 	canSeeHome,
 	livedHereOn,
+	matchesSuggestion,
 	overviewWeekStatus,
 	validateActivityInput,
 	validateNote,
 	validateTookPart,
 	validateWeekReason,
 	weekEndOf,
+	weekStartOf,
 	type ActivityInput,
 	type ActivityPermissions,
 	type ActivityViewer,
@@ -51,7 +58,7 @@ export class ActivityConflictError extends Error {
 
 const ALREADY_CHANGED = 'Someone has already updated this activity';
 
-async function deny(viewer: ActivityViewer, detail: string, location = ''): Promise<never> {
+export async function deny(viewer: ActivityViewer, detail: string, location = ''): Promise<never> {
 	await logAudit({
 		clerkUserId: viewer.clerkUserId,
 		event: 'access_denied',
@@ -61,6 +68,38 @@ async function deny(viewer: ActivityViewer, detail: string, location = ''): Prom
 	});
 	throw new AccessDeniedError('Access denied');
 }
+
+/**
+ * The suggestion a new activity came from, if it really is that suggestion.
+ * Anything else (changed on the form, removed meanwhile, meant for other
+ * homes) is saved as the home's own idea: the link is a note about where the
+ * activity came from, never a reason to refuse it.
+ */
+async function pickedSuggestion(
+	raw: unknown,
+	location: string,
+	input: ActivityInput
+): Promise<string | null> {
+	if (typeof raw !== 'string' || !/^[0-9a-f-]{36}$/i.test(raw)) return null;
+	const suggestion = await db.query.recreationSuggestions.findFirst({
+		where: and(eq(recreationSuggestions.id, raw), isNull(recreationSuggestions.removedAt)),
+	});
+	return suggestion && matchesSuggestion({...input, location}, suggestion) ? suggestion.id : null;
+}
+
+/** Correcting an entry keeps its suggestion only while it is still the same outing. */
+const keptSuggestion = (existing: ActivityRow, input: ActivityInput) =>
+	matchesSuggestion(
+		{...input, location: existing.location},
+		{
+			type: existing.type,
+			typeOther: existing.typeOther,
+			weekStart: weekStartOf(existing.activityDate),
+			locations: null,
+		}
+	)
+		? existing.suggestionId
+		: null;
 
 type PersonRow = {resident_id: string; resident_name: string; took_part: boolean};
 
@@ -118,6 +157,7 @@ export async function createHomeActivity(
 		id,
 		location,
 		status,
+		suggestionId: await pickedSuggestion(raw.suggestionId, location, input),
 		createdBy: clerkUserId,
 		createdByNameSnapshot: await resolveStaffName(clerkUserId),
 	};
@@ -216,7 +256,12 @@ export async function changeHomeActivity(
 	if (becomes === 'planned') {
 		const [updated] = await db
 			.update(homeActivities)
-			.set({...input, updatedAt: new Date(), updatedBy: clerkUserId})
+			.set({
+				...input,
+				suggestionId: keptSuggestion(existing, input),
+				updatedAt: new Date(),
+				updatedBy: clerkUserId,
+			})
 			.where(and(eq(homeActivities.id, activityId), eq(homeActivities.status, 'planned')))
 			.returning({id: homeActivities.id});
 		if (!updated) throw new ActivityConflictError(ALREADY_CHANGED);
@@ -260,6 +305,7 @@ async function writeDone(
 				type_other = ${input.typeOther},
 				place = ${input.place},
 				note = ${input.note},
+				suggestion_id = ${keptSuggestion(existing, input)}::uuid,
 				updated_at = now(),
 				updated_by = ${clerkUserId}
 				${answered}

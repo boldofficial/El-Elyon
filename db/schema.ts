@@ -2137,6 +2137,37 @@ export const residentAppointments = pgTable(
 // record what they did, where, and who went. Belongs to the home, not to one
 // resident, so it is neither a task nor an appointment. Rules live in
 // lib/home-activities.ts. Rows are never deleted: a mistake becomes `void`.
+// Ideas for a week's recreation activity, posted for the homes to pick from.
+// A suggestion never meets a week and never names a day: each home picks its
+// own. Removed ones are kept, with who removed them.
+export const recreationSuggestions = pgTable(
+	'recreation_suggestions',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		// The Sunday the week starts on.
+		weekStart: date('week_start', {mode: 'string'}).notNull(),
+		// Same list as home_activities.type.
+		type: varchar('type', {length: 40}).notNull(),
+		typeOther: varchar('type_other', {length: 80}),
+		place: varchar('place', {length: 255}),
+		note: text('note'),
+		// Location NAMES it is for; null means every home.
+		locations: jsonb('locations').$type<string[]>(),
+		createdBy: varchar('created_by', {length: 255}).notNull(),
+		createdByNameSnapshot: varchar('created_by_name_snapshot', {
+			length: 255
+		}).notNull(),
+		createdAt: timestamp('created_at').notNull().defaultNow(),
+		updatedAt: timestamp('updated_at'),
+		updatedBy: varchar('updated_by', {length: 255}),
+		removedAt: timestamp('removed_at'),
+		removedBy: varchar('removed_by', {length: 255})
+	},
+	(table) => ({
+		weekIdx: index('recreation_suggestions_week_idx').on(table.weekStart)
+	})
+);
+
 export const homeActivities = pgTable(
 	'home_activities',
 	{
@@ -2151,6 +2182,11 @@ export const homeActivities = pgTable(
 		place: varchar('place', {length: 255}).notNull(),
 		note: text('note'),
 		status: varchar('status', {length: 20}).notNull(),
+		// The suggestion this home picked, if it was one. Its details are copied
+		// here, so changing the suggestion later does not rewrite this row.
+		suggestionId: uuid('suggestion_id').references(() => recreationSuggestions.id, {
+			onDelete: 'set null'
+		}),
 		// Optional: why a plan did not happen, or what was entered by mistake.
 		statusReason: text('status_reason'),
 		// Set when a plan is answered or an entry is voided; null on an activity

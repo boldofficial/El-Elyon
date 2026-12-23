@@ -6,7 +6,8 @@
 // "today" is always the operational date passed in, so these rules are
 // unit-tested directly (lib/home-activities.test.ts), like lib/appointments.ts.
 //
-// Plan: docs/plans/2026-12-21-001-feat-recreation-activities-plan.md
+// Plans: docs/plans/2026-12-21-001-feat-recreation-activities-plan.md and
+// docs/plans/2026-12-23-001-feat-recreation-suggestions-plan.md
 
 import {
 	LATE_ENTRY_MAX_DAYS,
@@ -22,15 +23,16 @@ import {
 // ---------------------------------------------------------------------------
 
 export const ACTIVITY_TYPES = [
-	{key: 'bowling', label: 'Bowling', icon: '🎳', atHome: false},
-	{key: 'movies', label: 'Movies', icon: '🎬', atHome: false},
-	{key: 'zoo_museum', label: 'Zoo or museum', icon: '🦁', atHome: false},
-	{key: 'park_walk', label: 'Park or walk', icon: '🌳', atHome: false},
-	{key: 'eating_out', label: 'Eating out', icon: '🍽️', atHome: false},
-	{key: 'shopping', label: 'Shopping', icon: '🛍️', atHome: false},
-	{key: 'community_event', label: 'Community or church event', icon: '🎉', atHome: false},
-	{key: 'home_activity', label: 'Games or crafts at home', icon: '🎲', atHome: true},
-	{key: 'other', label: 'Other', icon: '⭐', atHome: false},
+	{key: 'bowling', label: 'Bowling', icon: '🎳', atHome: false, backFrom: 'bowling'},
+	{key: 'movies', label: 'Movies', icon: '🎬', atHome: false, backFrom: 'the movies'},
+	{key: 'zoo_museum', label: 'Zoo or museum', icon: '🦁', atHome: false, backFrom: 'the zoo or museum'},
+	{key: 'park_walk', label: 'Park or walk', icon: '🌳', atHome: false, backFrom: 'the park or walk'},
+	{key: 'eating_out', label: 'Eating out', icon: '🍽️', atHome: false, backFrom: 'eating out'},
+	{key: 'shopping', label: 'Shopping', icon: '🛍️', atHome: false, backFrom: 'shopping'},
+	{key: 'community_event', label: 'Community or church event', icon: '🎉', atHome: false, backFrom: 'the community or church event'},
+	// Nobody comes "back from" these two, so tonight's question is worded differently.
+	{key: 'home_activity', label: 'Games or crafts at home', icon: '🎲', atHome: true, backFrom: null},
+	{key: 'other', label: 'Other', icon: '⭐', atHome: false, backFrom: null},
 ] as const;
 
 export type ActivityType = (typeof ACTIVITY_TYPES)[number]['key'];
@@ -58,6 +60,13 @@ export type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];
 
 /** Fired on window after an activity is added or changed anywhere in the portal. */
 export const HOME_ACTIVITIES_CHANGED_EVENT = 'home-activities:changed';
+
+/**
+ * Fired on window to answer one of today's plans from elsewhere on the shift
+ * screen; the card above the calendar listens and opens its form.
+ */
+export const ANSWER_ACTIVITY_EVENT = 'home-activities:answer';
+export type AnswerActivityDetail = {id: string; action: 'done' | 'not_done'};
 
 // ---------------------------------------------------------------------------
 // Weeks: Sunday to Saturday, the same rows the calendar draws
@@ -174,6 +183,33 @@ export function needsAnswer(activity: WeekActivity, today: string): boolean {
 }
 
 /**
+ * When the same evening's question starts, in minutes after midnight in the
+ * organization's time zone: 5:00 PM.
+ */
+export const ASK_TONIGHT_FROM_MINUTE = 17 * 60;
+
+/**
+ * An activity planned for today that nobody has confirmed by 5 PM. From
+ * midnight on `needsAnswer` asks instead, so the two never ask together.
+ */
+export const shouldAskTonight = (activity: WeekActivity, today: string, minuteOfDay: number) =>
+	activity.status === 'planned' &&
+	activity.activityDate === today &&
+	minuteOfDay >= ASK_TONIGHT_FROM_MINUTE;
+
+/** "Back from bowling?", or a plain question where that would read oddly. */
+export function tonightQuestion(type: string, typeOther: string | null): string {
+	const back = ACTIVITY_TYPES.find((item) => item.key === type)?.backFrom;
+	return back ? `Back from ${back}?` : `Did this happen today? ${activityLabel(type, typeOther)}`;
+}
+
+/** How long after the day itself it was logged. Information, not a penalty. */
+export function loggedWhen(daysLater: number): string {
+	if (daysLater <= 0) return 'same day';
+	return daysLater === 1 ? '1 day later' : `${daysLater} days later`;
+}
+
+/**
  * True when the home should be told "No activity logged this week": Thursday
  * or later, nothing done, nothing still planned, and no plan from this week
  * waiting for an answer (that one is already asking).
@@ -197,6 +233,12 @@ export interface ActivityViewer {
 	/** Lower-cased role: 'admin' | 'supervisor' | 'staff'. */
 	role: string;
 	locations: readonly string[];
+	/**
+	 * Holds the `manage_recreation` privilege: may post suggestions and see
+	 * every home's weeks. It does NOT widen canSeeHome, which also guards
+	 * logging, correcting and explaining; those stay with the person's own homes.
+	 */
+	managesRecreation?: boolean;
 }
 
 export interface ActivityFacts extends WeekActivity {
@@ -212,6 +254,10 @@ export function canSeeHome(viewer: ActivityViewer, location: string) {
 
 const isManager = (viewer: ActivityViewer) =>
 	viewer.role === 'admin' || viewer.role === 'supervisor';
+
+/** Posts suggestions, and sees every home on the Recreation page. */
+export const canManageRecreation = (viewer: ActivityViewer) =>
+	viewer.role === 'admin' || viewer.managesRecreation === true;
 
 export interface ActivityPermissions {
 	canEdit: boolean;
@@ -321,6 +367,19 @@ export interface ActivityInput {
 	note: string | null;
 }
 
+/** Which activity it is. Shared by activities and suggestions. */
+function validateType(raw: Record<string, unknown>, missing: string) {
+	if (!isActivityType(raw.type)) throw new ActivityValidationError(missing);
+	const type = raw.type;
+	const typeOther = type === 'other' ? text(raw.typeOther, 'Activity', ACTIVITY_OTHER_MAX) : null;
+	if (type === 'other' && !typeOther) {
+		throw new ActivityValidationError('Say what the activity was');
+	}
+	const atHome = ACTIVITY_TYPES.find((item) => item.key === type)?.atHome;
+	const place = text(raw.place, 'Where', ACTIVITY_PLACE_MAX) ?? (atHome ? AT_HOME_PLACE : null);
+	return {type, typeOther, place};
+}
+
 /**
  * Normalizes what was typed for a done or planned activity.
  *
@@ -334,15 +393,7 @@ export function validateActivityInput(
 ): ActivityInput {
 	const {status, today, keepDate} = options;
 
-	if (!isActivityType(raw.type)) throw new ActivityValidationError('Choose what you did');
-	const type = raw.type;
-	const typeOther = type === 'other' ? text(raw.typeOther, 'Activity', ACTIVITY_OTHER_MAX) : null;
-	if (type === 'other' && !typeOther) {
-		throw new ActivityValidationError('Say what the activity was');
-	}
-
-	const atHome = ACTIVITY_TYPES.find((item) => item.key === type)?.atHome;
-	const place = text(raw.place, 'Where', ACTIVITY_PLACE_MAX) ?? (atHome ? AT_HOME_PLACE : null);
+	const {type, typeOther, place} = validateType(raw, 'Choose what you did');
 	if (!place) throw new ActivityValidationError('Say where it was');
 
 	const day = raw.activityDate;
@@ -409,4 +460,108 @@ export function validateTookPart(raw: unknown, allowedIds: ReadonlySet<string>):
 		}
 	}
 	return ids;
+}
+
+// ---------------------------------------------------------------------------
+// Suggestions: ideas posted for a week. A home may pick one or ignore them.
+//
+// A suggestion belongs to a whole week and never to a day: each home chooses
+// its own day, and only has to be done by Saturday. It never meets a week,
+// so nothing above this line knows that suggestions exist.
+// ---------------------------------------------------------------------------
+
+export interface SuggestionFacts {
+	/** The Sunday the week starts on. */
+	weekStart: string;
+	/** Homes it is for; null means every home, including ones added later. */
+	locations: readonly string[] | null;
+}
+
+export const suggestionReaches = (suggestion: SuggestionFacts, location: string) =>
+	suggestion.locations === null || suggestion.locations.includes(location);
+
+/** Suggestions can be posted, changed and removed until their week is over. */
+export const suggestionsOpen = (weekStart: string, today: string) => weekEndOf(weekStart) >= today;
+
+export interface SuggestionInput {
+	weekStart: string;
+	locations: string[] | null;
+	type: ActivityType;
+	typeOther: string | null;
+	place: string | null;
+	note: string | null;
+}
+
+/**
+ * `homes` is every home that can be chosen. Choosing all of them is saved as
+ * "every home", so a home that opens later gets the suggestion as well.
+ */
+export function validateSuggestion(
+	raw: Record<string, unknown>,
+	options: {today: string; homes: readonly string[]}
+): SuggestionInput {
+	const {today, homes} = options;
+	const {weekStart} = raw;
+	if (!isCalendarDate(weekStart) || weekStartOf(weekStart) !== weekStart) {
+		throw new ActivityValidationError('Choose a week');
+	}
+	if (!suggestionsOpen(weekStart, today)) {
+		throw new ActivityValidationError('That week is already over');
+	}
+	if (daysBetween(today, weekStart) > PLAN_AHEAD_MAX_DAYS) {
+		throw new ActivityValidationError('That week is too far ahead');
+	}
+
+	let locations: string[] | null = null;
+	if (raw.locations !== undefined && raw.locations !== null) {
+		const chosen = raw.locations;
+		if (!Array.isArray(chosen) || chosen.some((home) => !homes.includes(home))) {
+			throw new ActivityValidationError('Choose homes from the list');
+		}
+		if (chosen.length === 0) throw new ActivityValidationError('Choose at least one home');
+		if (!homes.every((home) => chosen.includes(home))) {
+			locations = homes.filter((home) => chosen.includes(home));
+		}
+	}
+
+	return {
+		weekStart,
+		locations,
+		...validateType(raw, 'Choose what to suggest'),
+		note: validateNote(raw.note),
+	};
+}
+
+/**
+ * Is this activity really that suggestion? The link is only kept while the
+ * activity, the home and the week still match; a home that swaps bowling for
+ * a movie has done its own thing, and should not be shown as having picked it.
+ */
+export function matchesSuggestion(
+	activity: {location: string; activityDate: string; type: string; typeOther: string | null},
+	suggestion: SuggestionFacts & {type: string; typeOther: string | null}
+): boolean {
+	return (
+		suggestionReaches(suggestion, activity.location) &&
+		weekStartOf(activity.activityDate) === suggestion.weekStart &&
+		activity.type === suggestion.type &&
+		activity.typeOther === suggestion.typeOther
+	);
+}
+
+/**
+ * What one home did with a week's suggestions, from that home's activities in
+ * the week. What happened outranks what is planned, and a picked suggestion
+ * outranks the home's own idea when it did both.
+ */
+export function homeChoice<T extends {status: ActivityStatus; suggestionId: string | null}>(
+	activities: readonly T[]
+): {kind: 'picked' | 'own'; activity: T} | null {
+	for (const status of ['done', 'planned'] as const) {
+		const matching = activities.filter((a) => a.status === status);
+		const picked = matching.find((a) => a.suggestionId !== null);
+		if (picked) return {kind: 'picked', activity: picked};
+		if (matching.length > 0) return {kind: 'own', activity: matching[0]};
+	}
+	return null;
 }
