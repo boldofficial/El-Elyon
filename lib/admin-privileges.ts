@@ -13,6 +13,7 @@ export const ADMIN_PRIVILEGES = [
 	'manage_settings',
 	'view_staff_documents',
 	'manage_staff_directory',
+	'manage_recreation',
 ] as const;
 
 export type AdminPrivilege = (typeof ADMIN_PRIVILEGES)[number];
@@ -34,6 +35,8 @@ export const ADMIN_PRIVILEGE_LABELS: Record<AdminPrivilege, string> = {
 	view_staff_documents: 'View Staff Directory (own homes)',
 	// Includes viewing: a manager needn't also hold view_staff_documents.
 	manage_staff_directory: 'Manage Staff Directory (own homes)',
+	// Post suggestions and see every home's weeks. Logging stays own-homes only.
+	manage_recreation: 'Manage Recreation (all homes)',
 };
 
 export function isAdminPrivilege(value: unknown): value is AdminPrivilege {

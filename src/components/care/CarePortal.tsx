@@ -59,7 +59,8 @@ type AdminPrivilege =
 	| 'manage_data_cleanup'
 	| 'manage_settings'
 	| 'view_staff_documents'
-	| 'manage_staff_directory';
+	| 'manage_staff_directory'
+	| 'manage_recreation';
 
 const PRIVILEGE_TO_VIEW: Record<AdminPrivilege, string> = {
 	manage_employees: 'manage-people',
@@ -76,6 +77,8 @@ const PRIVILEGE_TO_VIEW: Record<AdminPrivilege, string> = {
 	manage_settings: 'manage-settings',
 	view_staff_documents: 'staff-directory',
 	manage_staff_directory: 'staff-directory',
+	// Already in the main menu; this privilege also opens it off shift.
+	manage_recreation: 'recreation',
 };
 
 const MANAGEMENT_VIEW_LABELS: Record<string, {label: string; icon: string; description: string}> = {
@@ -339,6 +342,13 @@ export default function CarePortal() {
 
 	const isSupervisor = sessionInfo?.role === 'supervisor';
 	const isClockedIn = !!currentShift;
+	// Everything else waits for clock-in. Shift History is where a supervisor
+	// fixes a missed clock-in or clocks out someone who forgot, and Recreation
+	// is where next week's suggestions are posted; both are often done from
+	// home or the office.
+	const opensOffShift = (viewId: string) =>
+		(viewId === 'shift-history' && isSupervisor) ||
+		(viewId === 'recreation' && adminPrivileges.includes('manage_recreation'));
 	const navigationItems = [
 		{id: 'shift', label: 'Shift', icon: '⏰', description: 'Clock in/out'},
 		{
@@ -446,7 +456,7 @@ export default function CarePortal() {
 	};
 
 	const renderContent = () => {
-		if (!isClockedIn) {
+		if (!isClockedIn && !opensOffShift(activeView)) {
 			return <CareShiftWorkspace onShiftChange={refetchShift} waterTemperatureStatus={waterStatus} />;
 		}
 
@@ -623,7 +633,9 @@ export default function CarePortal() {
 
 				{/* Navigation */}
 				<nav className="flex-1 p-4 space-y-1 overflow-y-auto">
-					{navigationItems.map((item) => (
+					{navigationItems.map((item) => {
+						const locked = !isClockedIn && item.id !== 'shift' && !opensOffShift(item.id);
+						return (
 						<button
 							key={item.id}
 							onClick={() => handleNavigation(item.id)}
@@ -631,9 +643,9 @@ export default function CarePortal() {
 								activeView === item.id
 									? 'text-white'
 									: 'text-blue-200 hover:bg-white/10'
-							} ${!isClockedIn && item.id !== 'shift' ? 'opacity-50 cursor-not-allowed' : ''}`}
+							} ${locked ? 'opacity-50 cursor-not-allowed' : ''}`}
 							style={activeView === item.id ? {backgroundColor: '#3b82f6'} : {}}
-							disabled={!isClockedIn && item.id !== 'shift'}>
+							disabled={locked}>
 							<span className="text-lg mr-3">{item.icon}</span>
 							<div className="flex-1 min-w-0">
 								<div className="font-medium flex items-center">
@@ -657,7 +669,8 @@ export default function CarePortal() {
 								</div>
 							</div>
 						</button>
-					))}
+						);
+					})}
 
 					{/* Supervisor Tools Section */}
 					{isSupervisor && (
@@ -666,10 +679,7 @@ export default function CarePortal() {
 								Supervisor Tools
 							</div>
 							{supervisorItems.map((item) => {
-								// Shift History stays open off shift: it is where a supervisor
-								// fixes a missed clock-in or clocks out someone who forgot,
-								// often from home or the office.
-								const locked = !isClockedIn && item.id !== 'shift-history';
+								const locked = !isClockedIn && !opensOffShift(item.id);
 								return (
 								<button
 									key={item.id}

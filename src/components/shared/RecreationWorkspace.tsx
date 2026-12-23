@@ -6,20 +6,23 @@
 // the admin portal: every home against every week of a month, so it is plain
 // which homes did their weekly activity. Picking a week shows what was done
 // and by whom, takes a reason for a missed week, and lets a late activity be
-// logged. Each home's month prints as a record.
+// logged. Each home's month prints as a record. The first row holds the ideas
+// suggested for each week (RecreationSuggestions.tsx).
 //
 // Which homes appear and who may do what is decided on the server
 // (db/queries|mutations/home-activities.ts).
 
 import React, {useState} from 'react';
 import {toast} from 'sonner';
-import type {ActivityOverview, OverviewWeek} from '@/db/queries/home-activities';
+import type {ActivityOverview, OverviewWeek, SuggestionDto} from '@/db/queries/home-activities';
 import {LATE_ENTRY_MAX_DAYS, daysBetween} from '@/lib/care-log-policy';
 import {
 	ACTIVITY_NOTE_MAX,
 	HOME_ACTIVITIES_CHANGED_EVENT,
 	WEEK_REASONS,
+	suggestionsOpen,
 	tallyWeeks,
+	weekStartOf,
 	type OverviewWeekStatus,
 } from '@/lib/home-activities';
 import {shiftMonth} from '@/lib/task-calendar';
@@ -29,10 +32,12 @@ import {
 	INPUT,
 	LABEL,
 	PRIMARY,
+	SECONDARY,
 	formatDay,
 	sendJson,
 	useActivityData,
 } from '../care/HomeActivities';
+import {SuggestionForm, WeekSuggestions, weekLabel} from './RecreationSuggestions';
 import {WEEK_STATUS_LABELS, printRecreationReport} from './printRecreationReport';
 
 const STATUS_STYLES: Record<OverviewWeekStatus, {cell: string; mark: string}> = {
@@ -43,10 +48,6 @@ const STATUS_STYLES: Record<OverviewWeekStatus, {cell: string; mark: string}> = 
 	ahead: {cell: 'bg-white border-gray-200 text-gray-500', mark: ''},
 	not_counted: {cell: 'bg-gray-50 border-gray-200 text-gray-500', mark: ''},
 };
-
-const SHORT: Intl.DateTimeFormatOptions = {month: 'short', day: 'numeric'};
-const weekLabel = (week: {start: string; end: string}) =>
-	`${formatDay(week.start, SHORT)} – ${formatDay(week.end, SHORT)}`;
 
 const localMonth = () => {
 	const now = new Date();
@@ -61,7 +62,12 @@ const moveMonth = (key: string, by: number) => {
 
 export default function RecreationWorkspace() {
 	const [month, setMonth] = useState(localMonth);
-	const [picked, setPicked] = useState<{location: string; start: string} | null>(null);
+	/** A null location is the row of suggestions. */
+	const [picked, setPicked] = useState<{location: string | null; start: string} | null>(null);
+	const [suggesting, setSuggesting] = useState<{
+		weekStart: string;
+		editing: SuggestionDto | null;
+	} | null>(null);
 	const {data, failed, refresh} = useActivityData<ActivityOverview>(`overview=${month}`);
 	// While another month loads, the old one's grid must not sit under its name.
 	const shown = data?.month === month ? data : null;
@@ -76,6 +82,15 @@ export default function RecreationWorkspace() {
 		shown?.rows
 			.find((row) => row.location === picked.location)
 			?.weeks.find((week) => week.start === picked.start);
+
+	const canSuggest = !!shown && shown.suggestionHomes.length > 0;
+	const suggestedFor = (start: string) =>
+		shown?.suggestions.filter((s) => s.weekStart === start) ?? [];
+	/** The first week on screen still without ideas, or else this week. */
+	const nextToFill = () =>
+		shown?.rows[0]?.weeks.find(
+			(week) => suggestionsOpen(week.start, shown.today) && suggestedFor(week.start).length === 0
+		)?.start ?? weekStartOf(shown!.today);
 
 	async function print(location: string) {
 		if (!shown) return;
@@ -101,12 +116,23 @@ export default function RecreationWorkspace() {
 				<div>
 					<h2 className="text-2xl font-bold text-gray-900">Recreation</h2>
 					<p className="text-sm text-gray-600">
-						Every home does at least one activity a week, Sunday to Saturday.
+						Every home does at least one activity a week. Each home picks its own day, up to
+						Saturday.
 					</p>
 				</div>
-				{shown && shown.homes.length > 0 && (
-					<HomeActivityButtons data={shown} day={shown.today} />
-				)}
+				<div className="flex flex-wrap gap-2">
+					{canSuggest && (
+						<button
+							type="button"
+							onClick={() => setSuggesting({weekStart: nextToFill(), editing: null})}
+							className={SECONDARY}>
+							Suggest activities
+						</button>
+					)}
+					{shown && shown.homes.length > 0 && (
+						<HomeActivityButtons data={shown} day={shown.today} />
+					)}
+				</div>
 			</div>
 
 			<div className="flex items-center gap-2">
@@ -155,7 +181,9 @@ export default function RecreationWorkspace() {
 					No homes to show for this month.
 				</p>
 			) : (
-				<div className="overflow-x-auto rounded-lg border bg-white shadow-sm">
+				/* `relative` keeps the hidden header text inside the scroll box; without it the
+				   page itself grows as wide as the table and forms open off-screen on phones. */
+				<div className="relative overflow-x-auto rounded-lg border bg-white shadow-sm">
 					<table className="w-full text-sm">
 						<thead>
 							<tr className="border-b bg-gray-50 text-left text-xs text-gray-600">
@@ -167,7 +195,7 @@ export default function RecreationWorkspace() {
 										key={week.start}
 										scope="col"
 										className="px-1.5 py-2 font-medium whitespace-nowrap">
-										{weekLabel(week)}
+										{weekLabel(week.start)}
 									</th>
 								))}
 								<th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">
@@ -179,6 +207,31 @@ export default function RecreationWorkspace() {
 							</tr>
 						</thead>
 						<tbody className="divide-y">
+							{(canSuggest || shown.suggestions.length > 0) && (
+								<tr>
+									<th
+										scope="row"
+										className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-medium text-gray-700 min-w-[7rem]">
+										Suggested
+									</th>
+									{shown.rows[0].weeks.map((week) => (
+										<td key={week.start} className="px-1.5 py-2">
+											<SuggestedCell
+												week={week}
+												suggestions={suggestedFor(week.start)}
+												selected={picked?.location === null && picked.start === week.start}
+												onPick={() => setPicked({location: null, start: week.start})}
+												onSuggest={
+													canSuggest && suggestionsOpen(week.start, shown.today)
+														? () => setSuggesting({weekStart: week.start, editing: null})
+														: undefined
+												}
+											/>
+										</td>
+									))}
+									<td colSpan={2} />
+								</tr>
+							)}
 							{shown.rows.map((row) => {
 								const tally = tallyWeeks(row.weeks.map((week) => week.status));
 								return (
@@ -233,7 +286,19 @@ export default function RecreationWorkspace() {
 				</div>
 			)}
 
-			{shown && picked && pickedWeek ? (
+			{shown && picked?.location === null ? (
+				<WeekSuggestions
+					data={shown}
+					weekStart={picked.start}
+					suggestions={suggestedFor(picked.start)}
+					onSuggest={
+						canSuggest && suggestionsOpen(picked.start, shown.today)
+							? () => setSuggesting({weekStart: picked.start, editing: null})
+							: undefined
+					}
+					onEdit={(editing) => setSuggesting({weekStart: editing.weekStart, editing})}
+				/>
+			) : shown && picked?.location && pickedWeek ? (
 				<WeekDetail
 					// A different week is a different form.
 					key={`${picked.location}-${picked.start}`}
@@ -247,7 +312,64 @@ export default function RecreationWorkspace() {
 					<p className="text-sm text-gray-600">Pick a week to see what was done.</p>
 				)
 			)}
+
+			{/* The wrapper takes the page's row spacing, which would otherwise
+			    push the form's backdrop down from the top of the screen. */}
+			{shown && suggesting && (
+				<div>
+					<SuggestionForm
+						{...suggesting}
+						homes={shown.suggestionHomes}
+						today={shown.today}
+						onClose={() => setSuggesting(null)}
+					/>
+				</div>
+			)}
 		</div>
+	);
+}
+
+/** One week of the "Suggested" row: what was suggested, or a way to suggest. */
+function SuggestedCell({
+	week,
+	suggestions,
+	selected,
+	onPick,
+	onSuggest,
+}: {
+	week: OverviewWeek;
+	suggestions: SuggestionDto[];
+	selected: boolean;
+	onPick: () => void;
+	/** Missing when this person cannot post for this week. */
+	onSuggest?: () => void;
+}) {
+	const box = 'w-full min-w-[7.5rem] min-h-[3.25rem] rounded-md border px-2 py-1.5 text-left';
+	if (suggestions.length === 0) {
+		return onSuggest ? (
+			<button
+				type="button"
+				onClick={onSuggest}
+				aria-label={`Suggest activities for ${weekLabel(week.start)}`}
+				className={`${box} border-dashed border-gray-300 text-gray-600 hover:bg-gray-50`}>
+				+ Suggest
+			</button>
+		) : (
+			<span className="block px-2 text-gray-500">None</span>
+		);
+	}
+	const labels = suggestions.map((s) => s.label).join(', ');
+	return (
+		<button
+			type="button"
+			onClick={onPick}
+			aria-pressed={selected}
+			aria-label={`Suggested for ${weekLabel(week.start)}: ${labels}`}
+			className={`${box} bg-white text-gray-900 hover:bg-gray-50 ${
+				selected ? 'ring-2 ring-gray-900' : ''
+			}`}>
+			<span className="line-clamp-2 max-w-[10rem] text-xs">{labels}</span>
+		</button>
 	);
 }
 
@@ -273,7 +395,7 @@ function WeekCell({
 			type="button"
 			onClick={onPick}
 			aria-pressed={selected}
-			aria-label={`${home}, ${weekLabel(week)}: ${label}${detail ? `, ${detail}` : ''}`}
+			aria-label={`${home}, ${weekLabel(week.start)}: ${label}${detail ? `, ${detail}` : ''}`}
 			className={`w-full min-w-[7.5rem] min-h-[3.25rem] rounded-md border px-2 py-1.5 text-left hover:brightness-95 ${
 				style.cell
 			} ${selected ? 'ring-2 ring-gray-900' : ''}`}>
@@ -313,7 +435,7 @@ function WeekDetail({
 			<div className="flex flex-wrap items-start justify-between gap-2">
 				<div>
 					<h3 id="recreation-week-title" className="font-semibold text-gray-900">
-						{location} · {weekLabel(week)}
+						{location} · {weekLabel(week.start)}
 					</h3>
 					<p className="text-sm text-gray-600">{WEEK_STATUS_LABELS[week.status]}</p>
 				</div>

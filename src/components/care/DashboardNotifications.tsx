@@ -394,7 +394,7 @@ export default function DashboardNotifications() {
 							title="No activity logged this week"
 							meta={home}
 							accent="border-green-600">
-							Every home does at least one a week, Sunday to Saturday
+							Every home does at least one a week, on any day up to Saturday
 							<span className="text-gray-500"> · choose Log activity above the calendar</span>
 						</Row>
 					))}
