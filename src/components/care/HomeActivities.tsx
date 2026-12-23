@@ -33,12 +33,14 @@ import {
 	ACTIVITY_TYPES,
 	ANSWER_ACTIVITY_EVENT,
 	AT_HOME_PLACE,
+	TRACKING_STARTS_ON,
 	HOME_ACTIVITIES_CHANGED_EVENT,
 	PLAN_AHEAD_MAX_DAYS,
 	livedHereOn,
 	loggedWhen,
 	suggestionReaches,
 	suggestionsOpen,
+	trackingStarted,
 	weekEndOf,
 	type ActivityType,
 	type AnswerActivityDetail,
@@ -63,6 +65,13 @@ export function formatDay(isoDate: string, opts: Intl.DateTimeFormatOptions = {w
 	const [y, m, d] = isoDate.split('-').map(Number);
 	return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
 }
+
+export const trackingStartsText = () =>
+	`Weekly tracking starts ${formatDay(TRACKING_STARTS_ON, {
+		weekday: 'long',
+		month: 'long',
+		day: 'numeric',
+	})}.`;
 
 export async function sendJson(url: string, method: string, body: unknown) {
 	const res = await fetch(url, {
@@ -148,6 +157,7 @@ function weekText({status, label, date}: ActivityHome['week'], today: string) {
 	const when = date === today ? 'today' : date ? formatDay(date) : '';
 	if (status === 'done') return `Done: ${label}, ${when}`;
 	if (status === 'planned') return `Planned: ${label}, ${when}`;
+	if (!trackingStarted(today)) return trackingStartsText();
 	// Each home picks its own day; the only deadline is the end of the week.
 	return today === weekEndOf(today)
 		? 'Not done yet. Today is the last day.'
@@ -197,7 +207,12 @@ export function HomeActivityWeek({
 						{data.homes.length > 1 && (
 							<span className="text-gray-600">{home.location}: </span>
 						)}
-						<span className={`font-medium ${WEEK_STYLES[home.week.status]}`}>
+						<span
+							className={
+								home.week.status === 'not_yet' && !trackingStarted(data.today)
+									? 'text-gray-600'
+									: `font-medium ${WEEK_STYLES[home.week.status]}`
+							}>
 							{weekText(home.week, data.today)}
 						</span>
 					</li>

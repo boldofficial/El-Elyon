@@ -92,6 +92,16 @@ export interface WeekActivity {
 export type WeekStatus = 'done' | 'planned' | 'not_yet' | 'missed';
 
 /**
+ * The first week homes are expected to do this: the first full week of
+ * January 2027 (the 1st is a Friday). Earlier weeks are never missed and send
+ * no reminder. Activities can still be logged or planned for them.
+ */
+export const TRACKING_STARTS_ON = '2027-01-03';
+
+/** Whether the week containing `day` is one homes are expected to meet. */
+export const trackingStarted = (day: string) => weekEndOf(day) >= TRACKING_STARTS_ON;
+
+/**
  * Where one home stands for the week containing `day`. One done activity
  * meets the week. A plan never does, and a plan whose day has gone by is not
  * a plan any more. The current week is never "missed"; it can still be met.
@@ -210,15 +220,15 @@ export function loggedWhen(daysLater: number): string {
 }
 
 /**
- * True when the home should be told "No activity logged this week": Thursday
- * or later, nothing done, nothing still planned, and no plan from this week
+ * True when the home should be told "No activity logged this week": tracking
+ * has started, Thursday or later, nothing done, nothing still planned, and no plan from this week
  * waiting for an answer (that one is already asking).
  */
 export function shouldRemindForWeek(
 	activities: readonly WeekActivity[],
 	today: string
 ): boolean {
-	if (weekdayOf(today) < REMIND_FROM_WEEKDAY) return false;
+	if (!trackingStarted(today) || weekdayOf(today) < REMIND_FROM_WEEKDAY) return false;
 	if (weekStatus(activities, today, today) !== 'not_yet') return false;
 	const from = weekStartOf(today);
 	return !activities.some((a) => a.activityDate >= from && needsAnswer(a, today));

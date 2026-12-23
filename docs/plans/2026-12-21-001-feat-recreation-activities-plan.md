@@ -138,7 +138,7 @@ Migration `0034_add_home_activities` adds the first two tables and changes nothi
 ## Settled while building phase 2
 
 - The page is called **Recreation**, because residents already have an "Activity Log" and a "Recent Activity" tab.
-- **When counting starts.** Weeks from before the feature was in use are "Not counted", never "Missed". Counting starts the day the first activity anywhere is entered, or the day a home is added if that is later.
+- **When counting starts.** Weeks from before the feature was in use are "Not counted", never "Missed". Counting starts Sunday, January 3, 2027 (decided 2026-12-23: tracking begins in January, and the 1st is a Friday), or the day a home is added if that is later. Before then there are no missed weeks and no weekly reminder.
 - A home where nobody lives now is not expected to do anything, but still shows in months it has records for.
 - **Missed-week reasons:** illness, weather, staffing, residents declined, other (needs a note). Staff can give one for 14 days after the week ends; supervisors and admins any time. If a late activity then meets the week, the reason is no longer shown.
 - A resident's history leaves out the activity's note, which may name other residents.

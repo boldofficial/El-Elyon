@@ -6,7 +6,7 @@
 // overview only, and read-only outside their own). Who may do what, and whether a week is met, is decided by the
 // pure rules in lib/home-activities.ts; this file loads the facts.
 
-import {and, asc, between, desc, eq, inArray, isNull, ne, or, type SQL} from 'drizzle-orm';
+import {and, asc, between, desc, eq, inArray, isNull, or, type SQL} from 'drizzle-orm';
 import {db} from '../index';
 import {
 	homeActivities,
@@ -24,6 +24,7 @@ import {
 	ACTIVITY_TYPES,
 	ASK_TONIGHT_FROM_MINUTE,
 	ActivityValidationError,
+	TRACKING_STARTS_ON,
 	activityLabel,
 	activityPermissions,
 	canExplainWeek,
@@ -421,29 +422,20 @@ export type ActivityOverview = ActivityCalendar & {
 };
 
 /**
- * The day each home started being expected to do this. Nobody is marked as
- * having missed weeks from before the feature was in use, so counting starts
- * on the day the first activity anywhere was entered, or the day the home was
- * added if that is later. Entered by mistake does not count as a start.
+ * The day each home started being expected to do this: when tracking began
+ * for everyone, or the day the home was added if that is later.
  */
-export async function loadCountFrom(today: string): Promise<(location: string) => string> {
-	const [timeZone, [first], homes] = await Promise.all([
+export async function loadCountFrom(): Promise<(location: string) => string> {
+	const [timeZone, homes] = await Promise.all([
 		getOperationalTimeZone(),
-		db
-			.select({createdAt: homeActivities.createdAt})
-			.from(homeActivities)
-			.where(ne(homeActivities.status, 'void'))
-			.orderBy(asc(homeActivities.createdAt))
-			.limit(1),
 		db.select({name: locations.name, createdAt: locations.createdAt}).from(locations),
 	]);
-	const firstUse = first ? computeOperationalDate(first.createdAt, timeZone) : today;
 	const added = new Map(
 		homes.map((h) => [h.name, h.createdAt ? computeOperationalDate(h.createdAt, timeZone) : ''])
 	);
 	return (location) => {
 		const addedOn = added.get(location) ?? '';
-		return addedOn > firstUse ? addedOn : firstUse;
+		return addedOn > TRACKING_STARTS_ON ? addedOn : TRACKING_STARTS_ON;
 	};
 }
 
@@ -468,7 +460,7 @@ export async function getActivityOverview(
 	const starts = weeksOfMonth(month);
 	const lastDay = weekEndOf(starts[starts.length - 1]);
 	const [countFrom, suggestions, notes] = await Promise.all([
-		loadCountFrom(today),
+		loadCountFrom(),
 		loadSuggestions(viewer, starts, today),
 		db
 			.select()
